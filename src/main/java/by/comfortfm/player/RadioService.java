@@ -259,14 +259,25 @@ public class RadioService extends MediaSessionService {
         public void run() {
             if (player != null && player.isPlaying()) {
                 lastAudioTick = System.currentTimeMillis();
-            } else if (shouldBePlaying && !isJumpingLive && !isWaitingReconnect && lastAudioTick > 0) {
-                if ((System.currentTimeMillis() - lastAudioTick) > 40000) {
+            } else if (shouldBePlaying && !isJumpingLive && !isWaitingReconnect) {
+                if (pausedByFocusLoss && audioManager != null && audioManager.getMode() == AudioManager.MODE_NORMAL) {
+                    pausedByFocusLoss = false;
+                    long lagPause = pauseStartedAt > 0 ? (System.currentTimeMillis() - pauseStartedAt) : 0;
+                    pauseStartedAt = 0;
+                    setupAudioFocus();
+                    if (lagPause > 10000) {
+                        jumpToLiveStream();
+                    } else if (player != null) {
+                        player.play();
+                    }
+                } else if (lastAudioTick > 0 && (System.currentTimeMillis() - lastAudioTick) > 40000) {
                     jumpToLiveStream();
                 }
             }
-            mainHandler.postDelayed(this, 5000);
+            mainHandler.postDelayed(this, 1000);
         }
     };
+
     private void registerNetworkWatcher() {
         try {
             connectivityManager = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
