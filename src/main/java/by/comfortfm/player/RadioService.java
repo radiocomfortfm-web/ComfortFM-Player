@@ -261,3 +261,123 @@ public class RadioService extends MediaSessionService {
             mainHandler.postDelayed(this, 5000);
         }
     };
+    private void registerNetworkWatcher() {
+        try {
+            connectivityManager = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (connectivityManager != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                networkCallback = new ConnectivityManager.NetworkCallback() {
+                    @Override
+                    public void onAvailable(@NonNull Network network) {
+                        mainHandler.post(() -> {
+                            if (shouldBePlaying && isWaitingReconnect) {
+                                scheduleReconnect(1500);
+                            }
+                        });
+                    }
+                };
+                connectivityManager.registerDefaultNetworkCallback(networkCallback);
+            }
+        } catch (Exception ignored) {}
+    }
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        if (intent != null && ACTION_STOP_SERVICE.equals(intent.getAction())) {
+            shouldBePlaying = false;
+            isWaitingReconnect = false;
+            mainHandler.removeCallbacks(reconnectRunnable);
+            if (player != null) player.stop();
+            stopForeground(STOP_FOREGROUND_REMOVE);
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+        return super.onStartCommand(intent, flags, startId);
+    }
+
+    private void createNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            NotificationChannel ch = new NotificationChannel(
+                    CHANNEL_ID, "Эфир ComfortFM", NotificationManager.IMPORTANCE_LOW);
+            NotificationManager nm = getSystemService(NotificationManager.class);
+            if (nm != null) nm.createNotificationChannel(ch);
+        }
+    }
+
+    private MediaItem buildMediaItem(String trackTitle, String uri) {
+        MediaMetadata meta = new MediaMetadata.Builder()
+                .setTitle(trackTitle)
+                .setArtist("ComfortFM")
+                .build();
+        return new MediaItem.Builder()
+                .setUri(uri)
+                .setMediaMetadata(meta)
+                .build();
+    }
+
+    private final Runnable trackFetcher = new Runnable() {
+        @Override
+        public void run() {
+            final boolean isPlayingFlag = (player != null && player.isPlaying());
+            new Thread(() -> {
+                try {
+                    URL url = new URL(TRACK_URL + "?t=" + System.currentTimeMillis());
+                    HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+                    conn.setConnectTimeout(2500);
+                    conn.setReadTimeout(2500);
+                    InputStream is = conn.getInputStream();
+                    ByteArrayOutputStream buf = new ByteArrayOutputStream();
+                    int b;
+                    while ((b = is.read()) != -1) buf.write(b);
+                    is.close();
+                    byte[] raw = buf.toByteArray();
+                    String htmlText = new String(raw, StandardCharsets.UTF_8).trim();
+                    if (htmlText.contains("\uFFFD")) {
+                        htmlText = new String(raw, Charset.forName("Windows-1251")).trim();
+                    }
+                    String plainText = htmlText.replaceAll("<[^>]*>", "").trim();
+                    if (!plainText.isEmpty() && !htmlText.equals(currentTrackHtml)) {
+                        currentTrackHtml = htmlText;
+                        currentTrack = plainText;
+                        mainHandler.post(() -> {
+                            if (player != null && player.getCurrentMediaItem() != null) {
+                                String currentUri = player.getCurrentMediaItem().localConfiguration != null
+                                        ? player.getCurrentMediaItem().localConfiguration.uri.toString()
+                                        : STREAM_URL;
+                                player.replaceMediaItem(0, buildMediaItem(currentTrack, currentUri));
+                            }
+                        });
+                    }
+                    long nowMs = System.currentTimeMillis();
+                    if (isPlayingFlag && nowMs - lastPingTime >= 10000) {
+                        lastPingTime = nowMs;
+                        HttpURLConnection pingConn = (HttpURLConnection)
+                                new URL(PING_URL + "&t=" + nowMs).openConnection();
+                        pingConn.setConnectTimeout(2500);
+                        pingConn.setReadTimeout(2500);
+                        pingConn.getResponseCode();
+                        pingConn.disconnect();
+                    }
+                } catch (Exception ignored) {}
+            }).start();
+            mainHandler.postDelayed(this, 3000);
+        }
+    };
+
+    @Override
+    public MediaSession onGetSession(MediaSession.ControllerInfo controllerInfo) {
+        return mediaSession;
+    }
+
+    @Override
+    public void onDestroy() {
+        mainHandler.removeCallbacksAndMessages(null);
+        if (connectivityManager != null && networkCallback != null) {
+            try { connectivityManager.unregisterNetworkCallback(networkCallback); } catch (Exception ignored) {}
+        }
+        if (equalizer != null) { equalizer.release(); equalizer = null; }
+        if (bassBoost != null) { bassBoost.release(); bassBoost = null; }
+        if (mediaSession != null) { mediaSession.release(); mediaSession = null; }
+        if (player != null) { player.release(); player = null; }
+        super.onDestroy();
+    }
+}
