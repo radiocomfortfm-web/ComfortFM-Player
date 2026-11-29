@@ -40,7 +40,7 @@ import java.nio.charset.StandardCharsets;
 public class RadioService extends MediaSessionService {
 
     public static final String STREAM_URL = "https://comfortfm.by/play/stream.php";
-    public static final String TRACK_URL = "https://comfortfm.by/online-1.txt";
+    public static final String TRACK_URL = "https://comfortfm.by/trekonline-1.txt";
     public static final String ACTION_STOP_SERVICE = "BY_COMFORTFM_ACTION_STOP";
     private static final String CHANNEL_ID = "comfortfm_radio_channel";
 
@@ -48,6 +48,7 @@ public class RadioService extends MediaSessionService {
     public static Equalizer equalizer;
     public static BassBoost bassBoost;
     public static String currentTrack = "Прямой эфир ComfortFM";
+    public static String currentTrackHtml = "Прямой эфир ComfortFM";
     public static float internalVolume = 1.0f;
 
     private MediaSession mediaSession;
@@ -195,12 +196,14 @@ public class RadioService extends MediaSessionService {
                     while ((b = is.read()) != -1) buf.write(b);
                     is.close();
                     byte[] raw = buf.toByteArray();
-                    String text = new String(raw, StandardCharsets.UTF_8).trim();
-                    if (text.contains("\uFFFD")) {
-                        text = new String(raw, Charset.forName("Windows-1251")).trim();
+                    String htmlText = new String(raw, StandardCharsets.UTF_8).trim();
+                    if (htmlText.contains("\uFFFD")) {
+                        htmlText = new String(raw, Charset.forName("Windows-1251")).trim();
                     }
-                    if (!text.isEmpty() && !text.equals(currentTrack)) {
-                        currentTrack = text;
+                    String plainText = htmlText.replaceAll("<[^>]*>", "").trim();
+                    if (!plainText.isEmpty() && !htmlText.equals(currentTrackHtml)) {
+                        currentTrackHtml = htmlText;
+                        currentTrack = plainText;
                         trackHandler.post(() -> {
                             if (player != null && player.getCurrentMediaItem() != null) {
                                 player.replaceMediaItem(0, buildMediaItem(currentTrack));
@@ -209,6 +212,7 @@ public class RadioService extends MediaSessionService {
                     }
                 } catch (Exception ignored) {}
             }).start();
+
             trackHandler.postDelayed(this, 3000);
         }
     };
