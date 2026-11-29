@@ -41,6 +41,8 @@ public class RadioService extends MediaSessionService {
 
     public static final String STREAM_URL = "https://comfortfm.by/play/stream.php";
     public static final String TRACK_URL = "https://comfortfm.by/trekonline-1.txt";
+    public static final String PING_URL = "https://comfortfm.by/play/online.php?ping=1";
+    private long lastPingTime = 0;
     public static final String ACTION_STOP_SERVICE = "BY_COMFORTFM_ACTION_STOP";
     private static final String CHANNEL_ID = "comfortfm_radio_channel";
 
@@ -184,6 +186,7 @@ public class RadioService extends MediaSessionService {
     private final Runnable trackFetcher = new Runnable() {
         @Override
         public void run() {
+            final boolean isPlayingFlag = (player != null && player.isPlaying());
             new Thread(() -> {
                 try {
                     URL url = new URL(TRACK_URL + "?t=" + System.currentTimeMillis());
@@ -210,6 +213,18 @@ public class RadioService extends MediaSessionService {
                             }
                         });
                     }
+                   boolean playingNow = isPlayingFlag;
+                    long nowMs = System.currentTimeMillis();
+                    if (playingNow && nowMs - lastPingTime >= 10000) {
+                        lastPingTime = nowMs;
+                        HttpURLConnection pingConn = (HttpURLConnection)
+                                new URL(PING_URL + "&t=" + nowMs).openConnection();
+                        pingConn.setConnectTimeout(2500);
+                        pingConn.setReadTimeout(2500);
+                        pingConn.getResponseCode();
+                        pingConn.disconnect();
+                    }
+
                 } catch (Exception ignored) {}
             }).start();
 
