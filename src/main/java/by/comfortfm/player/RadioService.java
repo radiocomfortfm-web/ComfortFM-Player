@@ -10,6 +10,8 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.media.audiofx.BassBoost;
 import android.media.audiofx.Equalizer;
+import android.media.AudioFocusRequest;
+import android.media.AudioManager;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.os.Build;
@@ -67,6 +69,9 @@ public class RadioService extends MediaSessionService {
     private boolean shouldBePlaying = false;
     private boolean isJumpingLive = false;
     private boolean isWaitingReconnect = false;
+    private boolean pausedByFocusLoss = false;
+    private AudioManager audioManager;
+    private AudioFocusRequest audioFocusRequest;
     private ConnectivityManager connectivityManager;
     private ConnectivityManager.NetworkCallback networkCallback;
 
@@ -85,9 +90,10 @@ public class RadioService extends MediaSessionService {
                 .build();
 
         player = new ExoPlayer.Builder(this)
-                .setAudioAttributes(audioAttributes, true)
+                .setAudioAttributes(audioAttributes, false)
                 .setHandleAudioBecomingNoisy(true)
                 .build();
+                setupAudioFocus();
 
         player.setVolume(internalVolume);
 
@@ -380,4 +386,54 @@ public class RadioService extends MediaSessionService {
         if (player != null) { player.release(); player = null; }
         super.onDestroy();
     }
+        private void setupAudioFocus() {
+        audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+        if (audioManager == null) return;
+
+        AudioManager.OnAudioFocusChangeListener focusListener = focusChange -> {
+            mainHandler.post(() -> {
+                if (focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT
+                        || focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK) {
+                    if (player != null && player.isPlaying()) {
+                        pausedByFocusLoss = true;
+                        pauseStartedAt = System.currentTimeMillis();
+                        player.pause();
+                    }
+                } else if (focusChange == AudioManager.AUDIOFOCUS_LOSS) {
+                    if (player != null && player.isPlaying()) {
+                        pausedByFocusLoss = true;
+                        pauseStartedAt = System.currentTimeMillis();
+                        player.pause();
+                    }
+                } else if (focusChange == AudioManager.AUDIOFOCUS_GAIN) {
+                    if (pausedByFocusLoss && shouldBePlaying) {
+                        pausedByFocusLoss = false;
+                        long lagPause = pauseStartedAt > 0 ? (System.currentTimeMillis() - pauseStartedAt) : 0;
+                        pauseStartedAt = 0;
+                        if (lagPause > 10000) {
+                            jumpToLiveStream();
+                        } else if (player != null) {
+                            player.play();
+                        }
+                    }
+                }
+            });
+        };
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            android.media.AudioAttributes attrs = new android.media.AudioAttributes.Builder()
+                    .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .build();
+            audioFocusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                    .setAudioAttributes(attrs)
+                    .setOnAudioFocusChangeListener(focusListener)
+                    .build();
+            audioManager.requestAudioFocus(audioFocusRequest);
+        } else {
+            audioManager.requestAudioFocus(
+                    focusListener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN);
+        }
+    }
+
 }
