@@ -6,6 +6,7 @@ import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
+import android.text.Html;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.Gravity;
@@ -176,7 +177,7 @@ public class MainActivity extends AppCompatActivity {
     private final Runnable uiUpdater = new Runnable() {
         @Override
         public void run() {
-            trackView.setText(RadioService.currentTrack);
+           trackView.setText(Html.fromHtml(RadioService.currentTrackHtml, Html.FROM_HTML_MODE_LEGACY));
             if (controller != null && controller.isPlaying()) {
                 btnPlay.setText("⏸");
                 statusView.setText("● В ЭФИРЕ");
