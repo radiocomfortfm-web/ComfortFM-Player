@@ -1,6 +1,7 @@
 package by.comfortfm.player;
 
 import android.content.ComponentName;
+import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -20,6 +21,8 @@ import androidx.media3.session.MediaController;
 import androidx.media3.session.SessionToken;
 import com.google.common.util.concurrent.ListenableFuture;
 import com.google.common.util.concurrent.MoreExecutors;
+import java.util.ArrayList;
+import java.util.List;
 
 public class MainActivity extends AppCompatActivity {
 
@@ -27,12 +30,14 @@ public class MainActivity extends AppCompatActivity {
     private TextView statusView, trackView, volLabel;
     private Button btnPlay, btnStop;
     private LinearLayout eqContainer;
+    private SharedPreferences prefs;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private boolean eqBuilt = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        prefs = getSharedPreferences("ComfortFMPrefs", MODE_PRIVATE);
 
         ScrollView scroll = new ScrollView(this);
         scroll.setBackgroundColor(Color.parseColor("#0D0F14"));
@@ -48,12 +53,14 @@ public class MainActivity extends AppCompatActivity {
         statusView.setTextColor(Color.parseColor("#9AA4B8"));
         statusView.setTextSize(13);
         statusView.setTypeface(null, Typeface.BOLD);
+        statusView.setGravity(Gravity.CENTER);
         statusView.setPadding(0, 0, 0, 24);
         root.addView(statusView);
 
         ImageView logo = new ImageView(this);
         logo.setImageResource(R.drawable.ic_launcher);
         LinearLayout.LayoutParams logoParams = new LinearLayout.LayoutParams(340, 340);
+        logoParams.gravity = Gravity.CENTER_HORIZONTAL;
         logoParams.bottomMargin = 24;
         root.addView(logo, logoParams);
 
@@ -62,15 +69,18 @@ public class MainActivity extends AppCompatActivity {
         title.setTextColor(Color.WHITE);
         title.setTextSize(28);
         title.setTypeface(null, Typeface.BOLD);
-        root.addView(title);
+        title.setGravity(Gravity.CENTER);
+        root.addView(title, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
         trackView = new TextView(this);
-        trackView.setText("Прямой эфир ComfortFM");
+        trackView.setText(RadioService.currentTrack);
         trackView.setTextColor(Color.parseColor("#00E5FF"));
         trackView.setTextSize(15);
         trackView.setGravity(Gravity.CENTER);
         trackView.setPadding(16, 16, 16, 36);
-        root.addView(trackView);
+        root.addView(trackView, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
         LinearLayout btnRow = new LinearLayout(this);
         btnRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -100,15 +110,17 @@ public class MainActivity extends AppCompatActivity {
         btnStop.setBackground(stopBg);
         btnRow.addView(btnStop, new LinearLayout.LayoutParams(130, 130));
 
+        int savedVol = Math.round(prefs.getFloat("volume", 1.0f) * 100);
         volLabel = new TextView(this);
-        volLabel.setText("Громкость плеера: 100%");
+        volLabel.setText("Громкость плеера: " + savedVol + "%");
         volLabel.setTextColor(Color.parseColor("#9AA4B8"));
         volLabel.setTextSize(14);
+        volLabel.setGravity(Gravity.CENTER);
         root.addView(volLabel);
 
         SeekBar volSeek = new SeekBar(this);
         volSeek.setMax(100);
-        volSeek.setProgress(100);
+        volSeek.setProgress(savedVol);
         LinearLayout.LayoutParams volParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         volParams.topMargin = 12;
@@ -149,6 +161,7 @@ public class MainActivity extends AppCompatActivity {
                 float vol = progress / 100f;
                 RadioService.internalVolume = vol;
                 volLabel.setText("Громкость плеера: " + progress + "%");
+                prefs.edit().putFloat("volume", vol).apply();
                 if (RadioService.player != null) {
                     RadioService.player.setVolume(vol);
                 }
@@ -192,8 +205,9 @@ public class MainActivity extends AppCompatActivity {
 
         short bands = RadioService.equalizer.getNumberOfBands();
         short[] range = RadioService.equalizer.getBandLevelRange();
-        short min = range[0];
-        short max = range[1];
+        short min = range;
+        short max = range;
+        List<SeekBar> bandBars = new ArrayList<>();
 
         for (short i = 0; i < bands; i++) {
             final short band = i;
@@ -211,15 +225,19 @@ public class MainActivity extends AppCompatActivity {
                 @Override
                 public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
                     if (fromUser && RadioService.equalizer != null) {
-                        RadioService.equalizer.setBandLevel(band, (short) (progress + min));
+                        short level = (short) (progress + min);
+                        RadioService.equalizer.setBandLevel(band, level);
+                        prefs.edit().putInt("eq_" + band, level).apply();
                     }
                 }
                 @Override public void onStartTrackingTouch(SeekBar seekBar) {}
                 @Override public void onStopTrackingTouch(SeekBar seekBar) {}
             });
+            bandBars.add(bar);
             eqContainer.addView(bar);
         }
 
+        SeekBar bassBarRef = null;
         if (RadioService.bassBoost != null) {
             TextView bassLbl = new TextView(this);
             bassLbl.setText("Усиление басов (BassBoost)");
@@ -230,19 +248,46 @@ public class MainActivity extends AppCompatActivity {
 
             SeekBar bassBar = new SeekBar(this);
             bassBar.setMax(1000);
-            bassBar.setProgress(0);
+            bassBar.setProgress(prefs.getInt("bass", 0));
             bassBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
                 @Override
                 public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
                     if (fromUser && RadioService.bassBoost != null) {
                         RadioService.bassBoost.setStrength((short) progress);
+                        prefs.edit().putInt("bass", progress).apply();
                     }
                 }
                 @Override public void onStartTrackingTouch(SeekBar seekBar) {}
                 @Override public void onStopTrackingTouch(SeekBar seekBar) {}
             });
+            bassBarRef = bassBar;
             eqContainer.addView(bassBar);
         }
+
+        final SeekBar finalBass = bassBarRef;
+        Button resetBtn = new Button(this);
+        resetBtn.setText("Сбросить эквалайзер");
+        resetBtn.setTextColor(Color.WHITE);
+        resetBtn.setTextSize(13);
+        GradientDrawable resetBg = new GradientDrawable();
+        resetBg.setColor(Color.parseColor("#232A38"));
+        resetBg.setCornerRadius(20);
+        resetBtn.setBackground(resetBg);
+        LinearLayout.LayoutParams resetParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        resetParams.topMargin = 24;
+        resetBtn.setOnClickListener(v -> {
+            SharedPreferences.Editor ed = prefs.edit();
+            for (short i = 0; i < bandBars.size(); i++) {
+                if (RadioService.equalizer != null) RadioService.equalizer.setBandLevel(i, (short) 0);
+                bandBars.get(i).setProgress(-min);
+                ed.putInt("eq_" + i, 0);
+            }
+            if (RadioService.bassBoost != null) RadioService.bassBoost.setStrength((short) 0);
+            if (finalBass != null) finalBass.setProgress(0);
+            ed.putInt("bass", 0).apply();
+        });
+        eqContainer.addView(resetBtn, resetParams);
     }
 
     @Override
