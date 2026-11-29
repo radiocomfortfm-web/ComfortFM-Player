@@ -3,16 +3,20 @@ package by.comfortfm.player;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
+import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.media.audiofx.BassBoost;
 import android.media.audiofx.Equalizer;
+import android.net.ConnectivityManager;
+import android.net.Network;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import androidx.annotation.NonNull;
 import androidx.annotation.OptIn;
 import androidx.core.app.NotificationCompat;
 import androidx.core.graphics.drawable.IconCompat;
@@ -20,6 +24,7 @@ import androidx.media3.common.AudioAttributes;
 import androidx.media3.common.C;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.MediaMetadata;
+import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.exoplayer.ExoPlayer;
@@ -42,7 +47,6 @@ public class RadioService extends MediaSessionService {
     public static final String STREAM_URL = "https://comfortfm.by/play/stream.php";
     public static final String TRACK_URL = "https://comfortfm.by/trekonline-1.txt";
     public static final String PING_URL = "https://comfortfm.by/play/online.php?ping=1";
-    private long lastPingTime = 0;
     public static final String ACTION_STOP_SERVICE = "BY_COMFORTFM_ACTION_STOP";
     private static final String CHANNEL_ID = "comfortfm_radio_channel";
 
@@ -55,7 +59,16 @@ public class RadioService extends MediaSessionService {
 
     private MediaSession mediaSession;
     private Bitmap logoBitmap;
-    private final Handler trackHandler = new Handler(Looper.getMainLooper());
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+
+    private long lastAudioTick = 0;
+    private long pauseStartedAt = 0;
+    private long lastPingTime = 0;
+    private boolean shouldBePlaying = false;
+    private boolean isJumpingLive = false;
+    private boolean isWaitingReconnect = false;
+    private ConnectivityManager connectivityManager;
+    private ConnectivityManager.NetworkCallback networkCallback;
 
     @Override
     public void onCreate() {
@@ -93,8 +106,58 @@ public class RadioService extends MediaSessionService {
             bassBoost.setStrength((short) prefs.getInt("bass", 0));
         } catch (Exception ignored) {}
 
-        player.setMediaItem(buildMediaItem(currentTrack));
+        player.addListener(new Player.Listener() {
+            @Override
+            public void onIsPlayingChanged(boolean isPlaying) {
+                long now = System.currentTimeMillis();
+                if (isPlaying) {
+                    shouldBePlaying = true;
+                    isWaitingReconnect = false;
+                    lastAudioTick = now;
+                    pauseStartedAt = 0;
+                } else {
+                    if (pauseStartedAt == 0 && !isJumpingLive) {
+                        pauseStartedAt = now;
+                    }
+                }
+            }
+
+            @Override
+            public void onPlayWhenReadyChanged(boolean playWhenReady, int reason) {
+                if (playWhenReady && !isJumpingLive) {
+                    shouldBePlaying = true;
+                    long now = System.currentTimeMillis();
+                    long lagPause = pauseStartedAt > 0 ? (now - pauseStartedAt) : 0;
+                    long lagTick = lastAudioTick > 0 ? (now - lastAudioTick) : 0;
+                    pauseStartedAt = 0;
+                    if (lagPause > 10000 || lagTick > 35000) {
+                        jumpToLiveStream();
+                    }
+                } else if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST) {
+                    shouldBePlaying = false;
+                    isWaitingReconnect = false;
+                    mainHandler.removeCallbacks(reconnectRunnable);
+                }
+            }
+
+            @Override
+            public void onPlaybackStateChanged(int playbackState) {
+                if (playbackState == Player.STATE_ENDED && shouldBePlaying && !isJumpingLive) {
+                    scheduleReconnect(2000);
+                }
+            }
+
+            @Override
+            public void onPlayerError(@NonNull PlaybackException error) {
+                if (shouldBePlaying) {
+                    scheduleReconnect(2500);
+                }
+            }
+        });
+        player.setMediaItem(buildMediaItem(currentTrack, STREAM_URL + "?t=" + System.currentTimeMillis()));
         player.prepare();
+
+        registerNetworkWatcher();
 
         Intent openIntent = new Intent(this, MainActivity.class);
         openIntent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
@@ -149,101 +212,52 @@ public class RadioService extends MediaSessionService {
             }
         });
 
-        trackHandler.post(trackFetcher);
+        mainHandler.post(trackFetcher);
+        mainHandler.postDelayed(streamWatchdog, 5000);
     }
 
-    @Override
-    public int onStartCommand(Intent intent, int flags, int startId) {
-        if (intent != null && ACTION_STOP_SERVICE.equals(intent.getAction())) {
-            if (player != null) player.stop();
-            stopForeground(STOP_FOREGROUND_REMOVE);
-            stopSelf();
-            return START_NOT_STICKY;
+    private void jumpToLiveStream() {
+        if (player == null || isJumpingLive) return;
+        isJumpingLive = true;
+        isWaitingReconnect = false;
+        mainHandler.removeCallbacks(reconnectRunnable);
+        try {
+            player.stop();
+            player.setMediaItem(buildMediaItem(currentTrack, STREAM_URL + "?t=" + System.currentTimeMillis()));
+            player.prepare();
+            player.play();
+            lastAudioTick = System.currentTimeMillis();
+            pauseStartedAt = 0;
+        } catch (Exception ignored) {
+            scheduleReconnect(2500);
+        } finally {
+            mainHandler.postDelayed(() -> isJumpingLive = false, 800);
         }
-        return super.onStartCommand(intent, flags, startId);
     }
 
-    private void createNotificationChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            NotificationChannel ch = new NotificationChannel(
-                    CHANNEL_ID, "Эфир ComfortFM", NotificationManager.IMPORTANCE_LOW);
-            NotificationManager nm = getSystemService(NotificationManager.class);
-            if (nm != null) nm.createNotificationChannel(ch);
-        }
+    private void scheduleReconnect(long delayMs) {
+        if (!shouldBePlaying) return;
+        isWaitingReconnect = true;
+        mainHandler.removeCallbacks(reconnectRunnable);
+        mainHandler.postDelayed(reconnectRunnable, delayMs);
     }
 
-    private MediaItem buildMediaItem(String trackTitle) {
-        MediaMetadata meta = new MediaMetadata.Builder()
-                .setTitle(trackTitle)
-                .setArtist("ComfortFM")
-                .build();
-        return new MediaItem.Builder()
-                .setUri(STREAM_URL)
-                .setMediaMetadata(meta)
-                .build();
-    }
-
-    private final Runnable trackFetcher = new Runnable() {
-        @Override
-        public void run() {
-            final boolean isPlayingFlag = (player != null && player.isPlaying());
-            new Thread(() -> {
-                try {
-                    URL url = new URL(TRACK_URL + "?t=" + System.currentTimeMillis());
-                    HttpURLConnection conn = (HttpURLConnection) url.openConnection();
-                    conn.setConnectTimeout(2500);
-                    conn.setReadTimeout(2500);
-                    InputStream is = conn.getInputStream();
-                    ByteArrayOutputStream buf = new ByteArrayOutputStream();
-                    int b;
-                    while ((b = is.read()) != -1) buf.write(b);
-                    is.close();
-                    byte[] raw = buf.toByteArray();
-                    String htmlText = new String(raw, StandardCharsets.UTF_8).trim();
-                    if (htmlText.contains("\uFFFD")) {
-                        htmlText = new String(raw, Charset.forName("Windows-1251")).trim();
-                    }
-                    String plainText = htmlText.replaceAll("<[^>]*>", "").trim();
-                    if (!plainText.isEmpty() && !htmlText.equals(currentTrackHtml)) {
-                        currentTrackHtml = htmlText;
-                        currentTrack = plainText;
-                        trackHandler.post(() -> {
-                            if (player != null && player.getCurrentMediaItem() != null) {
-                                player.replaceMediaItem(0, buildMediaItem(currentTrack));
-                            }
-                        });
-                    }
-                   boolean playingNow = isPlayingFlag;
-                    long nowMs = System.currentTimeMillis();
-                    if (playingNow && nowMs - lastPingTime >= 10000) {
-                        lastPingTime = nowMs;
-                        HttpURLConnection pingConn = (HttpURLConnection)
-                                new URL(PING_URL + "&t=" + nowMs).openConnection();
-                        pingConn.setConnectTimeout(2500);
-                        pingConn.setReadTimeout(2500);
-                        pingConn.getResponseCode();
-                        pingConn.disconnect();
-                    }
-
-                } catch (Exception ignored) {}
-            }).start();
-
-            trackHandler.postDelayed(this, 3000);
+    private final Runnable reconnectRunnable = () -> {
+        if (shouldBePlaying) {
+            jumpToLiveStream();
         }
     };
 
-    @Override
-    public MediaSession onGetSession(MediaSession.ControllerInfo controllerInfo) {
-        return mediaSession;
-    }
-
-    @Override
-    public void onDestroy() {
-        trackHandler.removeCallbacks(trackFetcher);
-        if (equalizer != null) { equalizer.release(); equalizer = null; }
-        if (bassBoost != null) { bassBoost.release(); bassBoost = null; }
-        if (mediaSession != null) { mediaSession.release(); mediaSession = null; }
-        if (player != null) { player.release(); player = null; }
-        super.onDestroy();
-    }
-}
+    private final Runnable streamWatchdog = new Runnable() {
+        @Override
+        public void run() {
+            if (player != null && player.isPlaying()) {
+                lastAudioTick = System.currentTimeMillis();
+            } else if (shouldBePlaying && !isJumpingLive && !isWaitingReconnect && lastAudioTick > 0) {
+                if ((System.currentTimeMillis() - lastAudioTick) > 40000) {
+                    jumpToLiveStream();
+                }
+            }
+            mainHandler.postDelayed(this, 5000);
+        }
+    };
