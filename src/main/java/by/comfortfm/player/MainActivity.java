@@ -205,8 +205,9 @@ public class MainActivity extends AppCompatActivity {
 
         short bands = RadioService.equalizer.getNumberOfBands();
         short[] range = RadioService.equalizer.getBandLevelRange();
-        short min = range;
-        short max = range;
+        short min = range [0];
+        short max = range [1];
+
         List<SeekBar> bandBars = new ArrayList<>();
 
         for (short i = 0; i < bands; i++) {
