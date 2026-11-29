@@ -260,7 +260,7 @@ public class RadioService extends MediaSessionService {
             if (player != null && player.isPlaying()) {
                 lastAudioTick = System.currentTimeMillis();
             } else if (shouldBePlaying && !isJumpingLive && !isWaitingReconnect) {
-                if (pausedByFocusLoss && audioManager != null && audioManager.getMode() == AudioManager.MODE_NORMAL) {
+                if (audioManager != null && audioManager.getMode() == AudioManager.MODE_NORMAL) {
                     pausedByFocusLoss = false;
                     long lagPause = pauseStartedAt > 0 ? (System.currentTimeMillis() - pauseStartedAt) : 0;
                     pauseStartedAt = 0;
@@ -405,13 +405,13 @@ public class RadioService extends MediaSessionService {
             mainHandler.post(() -> {
                 if (focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT
                         || focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK) {
-                    if (player != null && player.isPlaying()) {
+                    if (player != null && shouldBePlaying) {
                         pausedByFocusLoss = true;
                         pauseStartedAt = System.currentTimeMillis();
                         player.pause();
                     }
                 } else if (focusChange == AudioManager.AUDIOFOCUS_LOSS) {
-                    if (player != null && player.isPlaying()) {
+                    if (player != null && shouldBePlaying) {
                         pausedByFocusLoss = true;
                         pauseStartedAt = System.currentTimeMillis();
                         player.pause();
