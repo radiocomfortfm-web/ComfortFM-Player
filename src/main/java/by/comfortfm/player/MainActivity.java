@@ -177,19 +177,38 @@ public class MainActivity extends AppCompatActivity {
         handler.post(uiUpdater);
     }
 
+      private long pausedSince = 0;
+
     private final Runnable uiUpdater = new Runnable() {
         @Override
         public void run() {
-           trackView.setText(Html.fromHtml(RadioService.currentTrackHtml, Html.FROM_HTML_MODE_LEGACY));
+            trackView.setText(Html.fromHtml(RadioService.currentTrackHtml, Html.FROM_HTML_MODE_LEGACY));
+            long now = System.currentTimeMillis();
             if (controller != null && controller.isPlaying()) {
+                pausedSince = 0;
                 btnPlay.setText("⏸");
                 statusView.setText("● В ЭФИРЕ");
                 statusView.setTextColor(Color.parseColor("#00E676"));
             } else {
                 btnPlay.setText("▶");
                 statusView.setText("● ГОТОВ К ЭФИРУ");
-                statusView.setTextColor(Color.parseColor("#9AA4B8"));
+                statusView.setTextColor(Color.parseColor("#8A9AB0"));
+                if (controller != null && RadioService.shouldBePlaying) {
+                    if (pausedSince == 0) {
+                        pausedSince = now;
+                    } else if ((now - pausedSince) > 2500) {
+                        pausedSince = now;
+                        controller.stop();
+                        controller.clearMediaItems();
+                        controller.setMediaItem(MediaItem.fromUri(RadioService.STREAM_URL + "?t=" + now));
+                        controller.prepare();
+                        controller.play();
+                    }
+                } else {
+                    pausedSince = 0;
+                }
             }
+
             if (!eqBuilt && RadioService.equalizer != null) {
                 buildEqualizerUI();
                 eqBuilt = true;
@@ -197,6 +216,7 @@ public class MainActivity extends AppCompatActivity {
             handler.postDelayed(this, 800);
         }
     };
+
 
     private void buildEqualizerUI() {
         TextView eqTitle = new TextView(this);
