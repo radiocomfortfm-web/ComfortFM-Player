@@ -130,6 +130,7 @@ public class RadioService extends MediaSessionService {
 
             @Override
             public void onPlayWhenReadyChanged(boolean playWhenReady, int reason) {
+                currentTrack = "DEBUG: play=" + playWhenReady + " R=" + reason + " should=" + shouldBePlaying;
                 if (playWhenReady && !isJumpingLive) {
                     shouldBePlaying = true;
                     long now = System.currentTimeMillis();
@@ -139,12 +140,11 @@ public class RadioService extends MediaSessionService {
                     if (lagPause > 10000 || lagTick > 35000) {
                         jumpToLiveStream();
                     }
-                } else if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST) {
-                    shouldBePlaying = false;
-                    isWaitingReconnect = false;
-                    mainHandler.removeCallbacks(reconnectRunnable);
+                } else if (!playWhenReady) {
+                    if (pauseStartedAt == 0) pauseStartedAt = System.currentTimeMillis();
                 }
             }
+
 
             @Override
             public void onPlaybackStateChanged(int playbackState) {
