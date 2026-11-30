@@ -261,9 +261,8 @@ public class RadioService extends MediaSessionService {
             long now = System.currentTimeMillis();
             if (player != null && player.isPlaying()) {
                 lastAudioTick = now;
-            } else if (shouldBePlaying && !isJumpingLive && !isWaitingReconnect) {
-                if (lastAudioTick > 0 && (now - lastAudioTick) > 15000) {
-                    jumpToLiveStream();
+                       } else if (player != null && player.getPlayWhenReady() && shouldBePlaying && !isJumpingLive && !isWaitingReconnect) {
+
                 }
             }
             mainHandler.postDelayed(this, 1000);
