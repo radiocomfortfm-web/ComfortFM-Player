@@ -145,6 +145,19 @@ public class RadioService extends MediaSessionService {
                 }
             }
 
+            @Override
+            public void onPlaybackSuppressionReasonChanged(int playbackSuppressionReason) {
+                long now = System.currentTimeMillis();
+                if (playbackSuppressionReason != Player.PLAYBACK_SUPPRESSION_REASON_NONE) {
+                    if (pauseStartedAt == 0) pauseStartedAt = now;
+                } else {
+                    long lag = pauseStartedAt > 0 ? (now - pauseStartedAt) : 0;
+                    pauseStartedAt = 0;
+                    if (shouldBePlaying && !isJumpingLive && lag > 6000) {
+                        jumpToLiveStream();
+                    }
+                }
+            }
 
 
             @Override
