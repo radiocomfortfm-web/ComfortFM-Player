@@ -254,29 +254,53 @@ public class RadioService extends MediaSessionService {
         }
     };
 
+    private long micBusyStartedAt = 0;
+
     private final Runnable streamWatchdog = new Runnable() {
         @Override
         public void run() {
-            if (player != null && player.isPlaying()) {
-                lastAudioTick = System.currentTimeMillis();
+            boolean micBusy = false;
+            if (audioManager != null) {
+                if (audioManager.getMode() != AudioManager.MODE_NORMAL) {
+                    micBusy = true;
+                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                    try {
+                        if (!audioManager.getActiveRecordingConfigurations().isEmpty()) {
+                            micBusy = true;
+                        }
+                    } catch (Exception ignored) {}
+                }
+            }
+
+            long now = System.currentTimeMillis();
+            if (micBusy) {
+                if (micBusyStartedAt == 0 && (shouldBePlaying || (player != null && player.isPlaying()))) {
+                    micBusyStartedAt = now;
+                }
+            } else if (micBusyStartedAt > 0) {
+                long lagMic = now - micBusyStartedAt;
+                micBusyStartedAt = 0;
+                shouldBePlaying = true;
+                pausedByFocusLoss = false;
+                pauseStartedAt = 0;
+                setupAudioFocus();
+                if (lagMic > 10000) {
+                    jumpToLiveStream();
+                } else if (player != null) {
+                    player.prepare();
+                    player.play();
+                }
+            } else if (player != null && player.isPlaying()) {
+                lastAudioTick = now;
             } else if (shouldBePlaying && !isJumpingLive && !isWaitingReconnect) {
-                if (audioManager != null && audioManager.getMode() == AudioManager.MODE_NORMAL) {
-                    pausedByFocusLoss = false;
-                    long lagPause = pauseStartedAt > 0 ? (System.currentTimeMillis() - pauseStartedAt) : 0;
-                    pauseStartedAt = 0;
-                    setupAudioFocus();
-                    if (lagPause > 10000) {
-                        jumpToLiveStream();
-                    } else if (player != null) {
-                        player.play();
-                    }
-                } else if (lastAudioTick > 0 && (System.currentTimeMillis() - lastAudioTick) > 40000) {
+                if (lastAudioTick > 0 && (now - lastAudioTick) > 40000) {
                     jumpToLiveStream();
                 }
             }
-            mainHandler.postDelayed(this, 1000);
+            mainHandler.postDelayed(this, 600);
         }
     };
+
 
     private void registerNetworkWatcher() {
         try {
