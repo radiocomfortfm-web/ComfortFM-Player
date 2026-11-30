@@ -256,7 +256,7 @@ public class RadioService extends MediaSessionService {
         }
     };
 
-    private long lastBufferedPos = -1;
+        private long lastTotalBuffered = -1;
     private long bufStuckSince = 0;
 
     private final Runnable streamWatchdog = new Runnable() {
@@ -264,24 +264,24 @@ public class RadioService extends MediaSessionService {
         public void run() {
             long now = System.currentTimeMillis();
             if (player != null && shouldBePlaying && !isJumpingLive && !isWaitingReconnect) {
-                long buf = player.getBufferedPosition() - player.getCurrentPosition();
-                currentTrack = "S:" + player.getPlaybackState() + " P:" + player.isPlaying() + " B:" + buf;
-                if (buf <= 50 || buf == lastBufferedPos) {
+                long totalBuf = player.getBufferedPosition();
+                currentTrack = "S:" + player.getPlaybackState() + " P:" + player.isPlaying() + " BP:" + totalBuf;
+                if (totalBuf == lastTotalBuffered) {
                     if (bufStuckSince == 0) {
                         bufStuckSince = now;
                     } else if ((now - bufStuckSince) > 3500) {
                         bufStuckSince = 0;
-                        lastBufferedPos = -1;
+                        lastTotalBuffered = -1;
                         jumpToLiveStream();
                     }
                 } else {
-                    lastBufferedPos = buf;
+                    lastTotalBuffered = totalBuf;
                     bufStuckSince = 0;
                     lastAudioTick = now;
                 }
             } else {
                 bufStuckSince = 0;
-                lastBufferedPos = -1;
+                lastTotalBuffered = -1;
             }
             mainHandler.postDelayed(this, 1000);
         }
