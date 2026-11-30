@@ -139,11 +139,13 @@ public class MainActivity extends AppCompatActivity {
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
         setContentView(scroll);
-        btnPlay.setOnClickListener(v -> {
+              btnPlay.setOnClickListener(v -> {
             if (controller == null) return;
             if (controller.isPlaying()) {
+                RadioService.shouldBePlaying = false;
                 controller.pause();
             } else {
+                RadioService.shouldBePlaying = true;
                 controller.setMediaItem(MediaItem.fromUri(RadioService.STREAM_URL));
                 controller.prepare();
                 controller.play();
@@ -152,6 +154,7 @@ public class MainActivity extends AppCompatActivity {
 
         btnStop.setOnClickListener(v -> {
             if (controller != null) {
+                RadioService.shouldBePlaying = false;
                 controller.stop();
             }
         });
