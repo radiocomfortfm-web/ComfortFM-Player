@@ -90,10 +90,9 @@ public class RadioService extends MediaSessionService {
                 .build();
 
         player = new ExoPlayer.Builder(this)
-                .setAudioAttributes(audioAttributes, false)
+                .setAudioAttributes(audioAttributes, true)
                 .setHandleAudioBecomingNoisy(true)
                 .build();
-                setupAudioFocus();
 
         player.setVolume(internalVolume);
 
@@ -256,32 +255,16 @@ public class RadioService extends MediaSessionService {
         }
     };
 
-        private long lastTotalBuffered = -1;
-    private long bufStuckSince = 0;
-
-    private final Runnable streamWatchdog = new Runnable() {
+      private final Runnable streamWatchdog = new Runnable() {
         @Override
         public void run() {
             long now = System.currentTimeMillis();
-            if (player != null && shouldBePlaying && !isJumpingLive && !isWaitingReconnect) {
-                long totalBuf = player.getBufferedPosition();
-                currentTrack = "S:" + player.getPlaybackState() + " P:" + player.isPlaying() + " BP:" + totalBuf;
-                if (totalBuf == lastTotalBuffered) {
-                    if (bufStuckSince == 0) {
-                        bufStuckSince = now;
-                    } else if ((now - bufStuckSince) > 3500) {
-                        bufStuckSince = 0;
-                        lastTotalBuffered = -1;
-                        jumpToLiveStream();
-                    }
-                } else {
-                    lastTotalBuffered = totalBuf;
-                    bufStuckSince = 0;
-                    lastAudioTick = now;
+            if (player != null && player.isPlaying()) {
+                lastAudioTick = now;
+            } else if (shouldBePlaying && !isJumpingLive && !isWaitingReconnect) {
+                if (lastAudioTick > 0 && (now - lastAudioTick) > 15000) {
+                    jumpToLiveStream();
                 }
-            } else {
-                bufStuckSince = 0;
-                lastTotalBuffered = -1;
             }
             mainHandler.postDelayed(this, 1000);
         }
