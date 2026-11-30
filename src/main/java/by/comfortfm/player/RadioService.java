@@ -162,8 +162,7 @@ public class RadioService extends MediaSessionService {
                 }
             }
         });
-        player.setMediaItem(buildMediaItem(currentTrack, STREAM_URL + "?t=" + System.currentTimeMillis()));
-        player.prepare();
+
 
         registerNetworkWatcher();
 
@@ -224,13 +223,14 @@ public class RadioService extends MediaSessionService {
         mainHandler.postDelayed(streamWatchdog, 5000);
     }
 
-    private void jumpToLiveStream() {
+        private void jumpToLiveStream() {
         if (player == null || isJumpingLive) return;
         isJumpingLive = true;
         isWaitingReconnect = false;
         mainHandler.removeCallbacks(reconnectRunnable);
         try {
             player.stop();
+            player.clearMediaItems();
             player.setMediaItem(buildMediaItem(currentTrack, STREAM_URL + "?t=" + System.currentTimeMillis()));
             player.prepare();
             player.play();
@@ -239,7 +239,7 @@ public class RadioService extends MediaSessionService {
         } catch (Exception ignored) {
             scheduleReconnect(2500);
         } finally {
-            mainHandler.postDelayed(() -> isJumpingLive = false, 800);
+            mainHandler.postDelayed(() -> isJumpingLive = false, 1500);
         }
     }
 
@@ -256,50 +256,18 @@ public class RadioService extends MediaSessionService {
         }
     };
 
-       private long micBusyStartedAt = 0;
-
     private final Runnable streamWatchdog = new Runnable() {
         @Override
         public void run() {
-            boolean micBusy = false;
-            if (audioManager != null) {
-                if (audioManager.getMode() != AudioManager.MODE_NORMAL) {
-                    micBusy = true;
-                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                    try {
-                        if (!audioManager.getActiveRecordingConfigurations().isEmpty()) {
-                            micBusy = true;
-                        }
-                    } catch (Exception ignored) {}
-                }
-            }
-
             long now = System.currentTimeMillis();
-            if (micBusy) {
-                if (micBusyStartedAt == 0 && (shouldBePlaying || (player != null && player.isPlaying()))) {
-                    micBusyStartedAt = now;
-                }
-            } else if (micBusyStartedAt > 0) {
-                long lagMic = now - micBusyStartedAt;
-                micBusyStartedAt = 0;
-                shouldBePlaying = true;
-                pausedByFocusLoss = false;
-                pauseStartedAt = 0;
-                setupAudioFocus();
-                if (lagMic > 10000) {
-                    jumpToLiveStream();
-                } else if (player != null) {
-                    player.prepare();
-                    player.play();
-                }
-            } else if (player != null && player.isPlaying()) {
+            if (player != null && player.isPlaying()) {
                 lastAudioTick = now;
             } else if (shouldBePlaying && !isJumpingLive && !isWaitingReconnect) {
-                if (lastAudioTick > 0 && (now - lastAudioTick) > 2500) {
+                if (lastAudioTick > 0 && (now - lastAudioTick) > 8000) {
                     jumpToLiveStream();
                 }
             }
-            mainHandler.postDelayed(this, 600);
+            mainHandler.postDelayed(this, 1000);
         }
     };
 
