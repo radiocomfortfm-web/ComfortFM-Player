@@ -128,9 +128,8 @@ public class RadioService extends MediaSessionService {
                 }
             }
 
-            @Override
+                      @Override
             public void onPlayWhenReadyChanged(boolean playWhenReady, int reason) {
-                currentTrack = "DEBUG: play=" + playWhenReady + " R=" + reason + " should=" + shouldBePlaying;
                 if (playWhenReady && !isJumpingLive) {
                     shouldBePlaying = true;
                     long now = System.currentTimeMillis();
@@ -140,10 +139,13 @@ public class RadioService extends MediaSessionService {
                     if (lagPause > 10000 || lagTick > 35000) {
                         jumpToLiveStream();
                     }
-                } else if (!playWhenReady) {
-                    if (pauseStartedAt == 0) pauseStartedAt = System.currentTimeMillis();
+                } else if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST) {
+                    shouldBePlaying = false;
+                    isWaitingReconnect = false;
+                    mainHandler.removeCallbacks(reconnectRunnable);
                 }
             }
+
 
 
             @Override
@@ -254,7 +256,9 @@ public class RadioService extends MediaSessionService {
         }
     };
 
-    private long micBusyStartedAt = 0;
+        private long micBusyStartedAt = 0;
+    private long lastPlaybackPos = -1;
+    private long posStuckSince = 0;
 
     private final Runnable streamWatchdog = new Runnable() {
         @Override
@@ -283,6 +287,7 @@ public class RadioService extends MediaSessionService {
                 shouldBePlaying = true;
                 pausedByFocusLoss = false;
                 pauseStartedAt = 0;
+                posStuckSince = 0;
                 setupAudioFocus();
                 if (lagMic > 10000) {
                     jumpToLiveStream();
@@ -292,8 +297,21 @@ public class RadioService extends MediaSessionService {
                 }
             } else if (player != null && player.isPlaying()) {
                 lastAudioTick = now;
+                long curPos = player.getCurrentPosition();
+                if (curPos == lastPlaybackPos && !isJumpingLive) {
+                    if (posStuckSince == 0) {
+                        posStuckSince = now;
+                    } else if ((now - posStuckSince) > 2500) {
+                        posStuckSince = 0;
+                        lastPlaybackPos = -1;
+                        jumpToLiveStream();
+                    }
+                } else {
+                    lastPlaybackPos = curPos;
+                    posStuckSince = 0;
+                }
             } else if (shouldBePlaying && !isJumpingLive && !isWaitingReconnect) {
-                if (lastAudioTick > 0 && (now - lastAudioTick) > 40000) {
+                if (lastAudioTick > 0 && (now - lastAudioTick) > 2500) {
                     jumpToLiveStream();
                 }
             }
