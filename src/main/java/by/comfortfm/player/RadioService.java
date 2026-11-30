@@ -66,7 +66,7 @@ public class RadioService extends MediaSessionService {
     private long lastAudioTick = 0;
     private long pauseStartedAt = 0;
     private long lastPingTime = 0;
-    private boolean shouldBePlaying = false;
+    public static boolean shouldBePlaying = false;
     private boolean isJumpingLive = false;
     private boolean isWaitingReconnect = false;
     private boolean pausedByFocusLoss = false;
@@ -256,16 +256,32 @@ public class RadioService extends MediaSessionService {
         }
     };
 
+    private long lastBufferedPos = -1;
+    private long bufStuckSince = 0;
+
     private final Runnable streamWatchdog = new Runnable() {
         @Override
         public void run() {
             long now = System.currentTimeMillis();
-            if (player != null && player.isPlaying()) {
-                lastAudioTick = now;
-            } else if (shouldBePlaying && !isJumpingLive && !isWaitingReconnect) {
-                if (lastAudioTick > 0 && (now - lastAudioTick) > 8000) {
-                    jumpToLiveStream();
+            if (player != null && shouldBePlaying && !isJumpingLive && !isWaitingReconnect) {
+                long buf = player.getBufferedPosition() - player.getCurrentPosition();
+                currentTrack = "S:" + player.getPlaybackState() + " P:" + player.isPlaying() + " B:" + buf;
+                if (buf <= 50 || buf == lastBufferedPos) {
+                    if (bufStuckSince == 0) {
+                        bufStuckSince = now;
+                    } else if ((now - bufStuckSince) > 3500) {
+                        bufStuckSince = 0;
+                        lastBufferedPos = -1;
+                        jumpToLiveStream();
+                    }
+                } else {
+                    lastBufferedPos = buf;
+                    bufStuckSince = 0;
+                    lastAudioTick = now;
                 }
+            } else {
+                bufStuckSince = 0;
+                lastBufferedPos = -1;
             }
             mainHandler.postDelayed(this, 1000);
         }
