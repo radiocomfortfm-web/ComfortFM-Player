@@ -256,9 +256,7 @@ public class RadioService extends MediaSessionService {
         }
     };
 
-        private long micBusyStartedAt = 0;
-    private long lastPlaybackPos = -1;
-    private long posStuckSince = 0;
+       private long micBusyStartedAt = 0;
 
     private final Runnable streamWatchdog = new Runnable() {
         @Override
@@ -287,7 +285,6 @@ public class RadioService extends MediaSessionService {
                 shouldBePlaying = true;
                 pausedByFocusLoss = false;
                 pauseStartedAt = 0;
-                posStuckSince = 0;
                 setupAudioFocus();
                 if (lagMic > 10000) {
                     jumpToLiveStream();
@@ -297,19 +294,6 @@ public class RadioService extends MediaSessionService {
                 }
             } else if (player != null && player.isPlaying()) {
                 lastAudioTick = now;
-                long curPos = player.getCurrentPosition();
-                if (curPos == lastPlaybackPos && !isJumpingLive) {
-                    if (posStuckSince == 0) {
-                        posStuckSince = now;
-                    } else if ((now - posStuckSince) > 2500) {
-                        posStuckSince = 0;
-                        lastPlaybackPos = -1;
-                        jumpToLiveStream();
-                    }
-                } else {
-                    lastPlaybackPos = curPos;
-                    posStuckSince = 0;
-                }
             } else if (shouldBePlaying && !isJumpingLive && !isWaitingReconnect) {
                 if (lastAudioTick > 0 && (now - lastAudioTick) > 2500) {
                     jumpToLiveStream();
