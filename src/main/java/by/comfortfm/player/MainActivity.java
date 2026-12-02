@@ -40,8 +40,8 @@ import java.util.List;
 
 public class MainActivity extends AppCompatActivity {
 
-    private static final int CURRENT_VERSION = 32;
-    private static final String VERSION_LABEL = "ver 1.32";
+    private static final int CURRENT_VERSION = 33;
+    private static final String VERSION_LABEL = "ver 1.33";
     private static final String BASE_HOST = "https://" + "comfortfm" + ".by";
     private static final String VERSION_URL = BASE_HOST + "/version.txt";
     private static final String APK_URL = BASE_HOST + "/files/ComfortFM.apk";
@@ -172,8 +172,8 @@ public class MainActivity extends AppCompatActivity {
         btBg.setColor(Color.parseColor(keepPlayingBt ? "#1B3A2F" : "#232A38"));
         btnHeadsetMode.setBackground(btBg);
         btnHeadsetMode.setText(keepPlayingBt
-                ? "🎧 Кейс наушников закрыт → В динамик 🔊"
-                : "🎧 Кейс наушников закрыт → Пауза ⏸️");
+                ? "🎧 Наушники вернули в кейс → В динамик 🔊"
+                : "🎧 Наушники вернули в кейс → Пауза ⏸️");
 
         LinearLayout.LayoutParams btParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -187,8 +187,8 @@ public class MainActivity extends AppCompatActivity {
 
             btBg.setColor(Color.parseColor(newState ? "#1B3A2F" : "#232A38"));
             btnHeadsetMode.setText(newState
-                    ? "🎧 Кейс наушников закрыт → В динамик 🔊"
-                    : "🎧 Кейс наушников закрыт → Пауза ⏸️");
+                    ? "🎧 Наушники вернули в кейс → В динамик 🔊"
+                    : "🎧 Наушники вернули в кейс → Пауза ⏸️");
 
             android.widget.Toast.makeText(this,
                     newState
