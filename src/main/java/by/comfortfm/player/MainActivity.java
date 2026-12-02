@@ -40,8 +40,8 @@ import java.util.List;
 
 public class MainActivity extends AppCompatActivity {
 
-    private static final int CURRENT_VERSION = 35;
-    private static final String VERSION_LABEL = "ver 1.35";
+    private static final int CURRENT_VERSION = 36;
+    private static final String VERSION_LABEL = "ver 1.36";
     private static final String BASE_HOST = "https://" + "comfortfm" + ".by";
     private static final String VERSION_URL = BASE_HOST + "/version.txt";
     private static final String APK_URL = BASE_HOST + "/files/ComfortFM.apk";
