@@ -46,9 +46,10 @@ import java.nio.charset.StandardCharsets;
 @OptIn(markerClass = UnstableApi.class)
 public class RadioService extends MediaSessionService {
 
-    public static final String STREAM_URL = "https://comfortfm.by/play/stream.php";
-    public static final String TRACK_URL = "https://comfortfm.by/trekonline-1.txt";
-    public static final String PING_URL = "https://comfortfm.by/play/online.php?ping=1";
+    private static final String BASE_HOST = "https://" + "comfortfm" + ".by";
+    public static final String STREAM_URL = BASE_HOST + "/play/stream.php";
+    public static final String TRACK_URL = BASE_HOST + "/trekonline-1.txt";
+    public static final String PING_URL = BASE_HOST + "/play/online.php?ping=1";
     public static final String ACTION_STOP_SERVICE = "BY_COMFORTFM_ACTION_STOP";
     private static final String CHANNEL_ID = "comfortfm_radio_channel";
 
@@ -58,6 +59,7 @@ public class RadioService extends MediaSessionService {
     public static String currentTrack = "Прямой эфир ComfortFM";
     public static String currentTrackHtml = "Прямой эфир ComfortFM";
     public static float internalVolume = 1.0f;
+    public static boolean keepPlayingOnHeadsetDisconnect = true;
 
     private MediaSession mediaSession;
     private Bitmap logoBitmap;
@@ -82,6 +84,7 @@ public class RadioService extends MediaSessionService {
 
         SharedPreferences prefs = getSharedPreferences("ComfortFMPrefs", MODE_PRIVATE);
         internalVolume = prefs.getFloat("volume", 1.0f);
+        keepPlayingOnHeadsetDisconnect = prefs.getBoolean("keep_playing_bt", true);
         logoBitmap = BitmapFactory.decodeResource(getResources(), R.drawable.ic_launcher);
 
         AudioAttributes audioAttributes = new AudioAttributes.Builder()
@@ -91,9 +94,8 @@ public class RadioService extends MediaSessionService {
 
         player = new ExoPlayer.Builder(this)
                 .setAudioAttributes(audioAttributes, true)
-                .setHandleAudioBecomingNoisy(true)
+                .setHandleAudioBecomingNoisy(!keepPlayingOnHeadsetDisconnect)
                 .build();
-
         player.setVolume(internalVolume);
 
         try {
@@ -127,7 +129,7 @@ public class RadioService extends MediaSessionService {
                 }
             }
 
-                      @Override
+            @Override
             public void onPlayWhenReadyChanged(boolean playWhenReady, int reason) {
                 if (playWhenReady && !isJumpingLive) {
                     shouldBePlaying = true;
@@ -159,7 +161,6 @@ public class RadioService extends MediaSessionService {
                 }
             }
 
-
             @Override
             public void onPlaybackStateChanged(int playbackState) {
                 if (playbackState == Player.STATE_ENDED && shouldBePlaying && !isJumpingLive) {
@@ -175,7 +176,6 @@ public class RadioService extends MediaSessionService {
             }
         });
 
-
         registerNetworkWatcher();
 
         Intent openIntent = new Intent(this, MainActivity.class);
@@ -186,7 +186,6 @@ public class RadioService extends MediaSessionService {
         mediaSession = new MediaSession.Builder(this, player)
                 .setSessionActivity(sessionActivity)
                 .build();
-
         setMediaNotificationProvider(new MediaNotification.Provider() {
             @Override
             public MediaNotification createNotification(
@@ -235,7 +234,14 @@ public class RadioService extends MediaSessionService {
         mainHandler.postDelayed(streamWatchdog, 5000);
     }
 
-        private void jumpToLiveStream() {
+    public static void setKeepPlayingOnHeadsetDisconnect(boolean keepPlaying) {
+        keepPlayingOnHeadsetDisconnect = keepPlaying;
+        if (player != null) {
+            player.setHandleAudioBecomingNoisy(!keepPlaying);
+        }
+    }
+
+    private void jumpToLiveStream() {
         if (player == null || isJumpingLive) return;
         isJumpingLive = true;
         isWaitingReconnect = false;
@@ -267,24 +273,22 @@ public class RadioService extends MediaSessionService {
             jumpToLiveStream();
         }
     };
-
-      private final Runnable streamWatchdog = new Runnable() {
+    private final Runnable streamWatchdog = new Runnable() {
         @Override
         public void run() {
             long now = System.currentTimeMillis();
             if (player != null && player.isPlaying()) {
                 lastAudioTick = now;
-                                          } else if (player != null && player.getPlayWhenReady() && player.getPlaybackSuppressionReason() == Player.PLAYBACK_SUPPRESSION_REASON_NONE && shouldBePlaying && !isJumpingLive && !isWaitingReconnect) {
-
+            } else if (player != null && player.getPlayWhenReady()
+                    && player.getPlaybackSuppressionReason() == Player.PLAYBACK_SUPPRESSION_REASON_NONE
+                    && shouldBePlaying && !isJumpingLive && !isWaitingReconnect) {
                 if (lastAudioTick > 0 && (now - lastAudioTick) > 15000) {
                     jumpToLiveStream();
                 }
             }
-
             mainHandler.postDelayed(this, 1000);
         }
     };
-
 
     private void registerNetworkWatcher() {
         try {
@@ -405,7 +409,8 @@ public class RadioService extends MediaSessionService {
         if (player != null) { player.release(); player = null; }
         super.onDestroy();
     }
-        private void setupAudioFocus() {
+
+    private void setupAudioFocus() {
         audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
         if (audioManager == null) return;
 
@@ -454,5 +459,4 @@ public class RadioService extends MediaSessionService {
                     focusListener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN);
         }
     }
-
 }
