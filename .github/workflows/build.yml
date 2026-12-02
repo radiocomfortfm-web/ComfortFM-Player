@@ -19,10 +19,6 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
-      - name: Generate Fixed Keystore
-        run: |
-          keytool -genkeypair -v -keystore comfortfm.jks -keyalg RSA -keysize 2048 -validity 36500 -alias comfortfm -storepass comfortfm2025 -keypass comfortfm2025 -dname "CN=ComfortFM, OU=Radio, O=ComfortFM, L=Minsk, C=BY"
-
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v3
         with:
@@ -36,9 +32,3 @@ jobs:
         with:
           name: ComfortFM-APK
           path: build/outputs/apk/debug/ComfortFM-Player-debug.apk
-
-      - name: Upload Keystore
-        uses: actions/upload-artifact@v4
-        with:
-          name: ComfortFM-Keystore
-          path: comfortfm.jks
