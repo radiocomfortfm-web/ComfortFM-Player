@@ -1,14 +1,19 @@
 package by.comfortfm.player;
 
+import android.app.AlertDialog;
 import android.content.ComponentName;
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
-import android.text.Html;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.Settings;
+import android.text.Html;
 import android.view.Gravity;
 import android.widget.Button;
 import android.widget.ImageView;
@@ -17,15 +22,29 @@ import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.TextView;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.content.FileProvider;
 import androidx.media3.common.MediaItem;
 import androidx.media3.session.MediaController;
 import androidx.media3.session.SessionToken;
 import com.google.common.util.concurrent.ListenableFuture;
 import com.google.common.util.concurrent.MoreExecutors;
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.util.ArrayList;
 import java.util.List;
 
 public class MainActivity extends AppCompatActivity {
+
+    private static final int CURRENT_VERSION = 30;
+    private static final String VERSION_LABEL = "ver 1.30";
+    private static final String BASE_HOST = "https://" + "comfortfm" + ".by";
+    private static final String VERSION_URL = BASE_HOST + "/version.txt";
+    private static final String APK_URL = BASE_HOST + "/files/ComfortFM.apk";
 
     private MediaController controller;
     private TextView statusView, trackView, volLabel;
@@ -34,6 +53,9 @@ public class MainActivity extends AppCompatActivity {
     private SharedPreferences prefs;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private boolean eqBuilt = false;
+    private boolean updateDialogShown = false;
+    private boolean updateDownloading = false;
+    private File pendingApkFile = null;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -46,8 +68,17 @@ public class MainActivity extends AppCompatActivity {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setGravity(Gravity.CENTER_HORIZONTAL);
-        root.setPadding(48, 60, 48, 60);
+        root.setPadding(48, 36, 48, 60);
         scroll.addView(root);
+
+        TextView verBadge = new TextView(this);
+        verBadge.setText(VERSION_LABEL);
+        verBadge.setTextColor(Color.parseColor("#5A657D"));
+        verBadge.setTextSize(11);
+        verBadge.setGravity(Gravity.END);
+        verBadge.setPadding(0, 0, 0, 8);
+        root.addView(verBadge, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
         statusView = new TextView(this);
         statusView.setText("● ГОТОВ К ЭФИРУ");
@@ -82,7 +113,6 @@ public class MainActivity extends AppCompatActivity {
         trackView.setPadding(16, 16, 16, 36);
         root.addView(trackView, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-
         LinearLayout btnRow = new LinearLayout(this);
         btnRow.setOrientation(LinearLayout.HORIZONTAL);
         btnRow.setGravity(Gravity.CENTER);
@@ -139,7 +169,8 @@ public class MainActivity extends AppCompatActivity {
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
         setContentView(scroll);
-              btnPlay.setOnClickListener(v -> {
+
+        btnPlay.setOnClickListener(v -> {
             if (controller == null) return;
             if (controller.isPlaying()) {
                 RadioService.shouldBePlaying = false;
@@ -175,8 +206,150 @@ public class MainActivity extends AppCompatActivity {
         });
 
         handler.post(uiUpdater);
+        checkForUpdatesSilently();
     }
 
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (pendingApkFile != null && pendingApkFile.exists() && !updateDialogShown) {
+            showMandatoryInstallDialog(pendingApkFile, prefs.getInt("ready_update_ver", CURRENT_VERSION + 1));
+        } else {
+            checkForUpdatesSilently();
+        }
+    }
+    private void checkForUpdatesSilently() {
+        if (updateDownloading || updateDialogShown) return;
+
+        new Thread(() -> {
+            HttpURLConnection conn = null;
+            try {
+                URL url = new URL(VERSION_URL + "?t=" + System.currentTimeMillis());
+                conn = (HttpURLConnection) url.openConnection();
+                conn.setConnectTimeout(5000);
+                conn.setReadTimeout(5000);
+                conn.setUseCaches(false);
+
+                if (conn.getResponseCode() == 200) {
+                    BufferedReader reader = new BufferedReader(new InputStreamReader(conn.getInputStream()));
+                    String line = reader.readLine();
+                    reader.close();
+
+                    if (line != null) {
+                        int serverVer = Integer.parseInt(line.trim());
+                        if (serverVer > CURRENT_VERSION) {
+                            File targetApk = new File(getCacheDir(), "ComfortFM_v" + serverVer + ".apk");
+                            if (targetApk.exists() && targetApk.length() > 1000000
+                                    && prefs.getInt("ready_update_ver", 0) == serverVer) {
+                                pendingApkFile = targetApk;
+                                runOnUiThread(() -> showMandatoryInstallDialog(targetApk, serverVer));
+                            } else {
+                                downloadUpdateWithResume(serverVer);
+                            }
+                        }
+                    }
+                }
+            } catch (Exception ignored) {
+            } finally {
+                if (conn != null) conn.disconnect();
+            }
+        }).start();
+    }
+    private void downloadUpdateWithResume(int serverVer) {
+        if (updateDownloading) return;
+        updateDownloading = true;
+
+        File partFile = new File(getCacheDir(), "ComfortFM_v" + serverVer + ".part");
+        File finalFile = new File(getCacheDir(), "ComfortFM_v" + serverVer + ".apk");
+
+        try {
+            long existingBytes = partFile.exists() ? partFile.length() : 0L;
+            URL url = new URL(APK_URL + "?v=" + serverVer);
+            HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+            conn.setConnectTimeout(10000);
+            conn.setReadTimeout(15000);
+            conn.setUseCaches(false);
+
+            if (existingBytes > 0) {
+                conn.setRequestProperty("Range", "bytes=" + existingBytes + "-");
+            }
+
+            int code = conn.getResponseCode();
+            boolean append = (code == 206);
+            if (code == 200) {
+                existingBytes = 0L;
+            } else if (code != 206) {
+                conn.disconnect();
+                updateDownloading = false;
+                return;
+            }
+
+            InputStream in = conn.getInputStream();
+            FileOutputStream out = new FileOutputStream(partFile, append);
+            byte[] buffer = new byte[8192];
+            int bytesRead;
+            while ((bytesRead = in.read(buffer)) != -1) {
+                out.write(buffer, 0, bytesRead);
+            }
+            out.flush();
+            out.close();
+            in.close();
+            conn.disconnect();
+
+            if (partFile.exists() && partFile.length() > 1000000) {
+                if (finalFile.exists()) finalFile.delete();
+                if (partFile.renameTo(finalFile)) {
+                    prefs.edit().putInt("ready_update_ver", serverVer).apply();
+                    pendingApkFile = finalFile;
+                    runOnUiThread(() -> showMandatoryInstallDialog(finalFile, serverVer));
+                }
+            }
+        } catch (Exception ignored) {
+        } finally {
+            updateDownloading = false;
+        }
+    }
+
+    private void showMandatoryInstallDialog(File apkFile, int serverVer) {
+        if (isFinishing() || updateDialogShown) return;
+        updateDialogShown = true;
+
+        String verText = "ver 1." + serverVer;
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("Доступно обновление (" + verText + ")")
+                .setMessage("Новая версия ComfortFM уже загружена и готова к установке. Для продолжения работы необходимо обновить плеер.")
+                .setCancelable(false)
+                .setPositiveButton("Установить сейчас", null)
+                .create();
+
+        dialog.setOnShowListener(d -> {
+            Button btn = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+            btn.setOnClickListener(v -> installApk(apkFile));
+        });
+
+        dialog.show();
+    }
+
+    private void installApk(File apkFile) {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                if (!getPackageManager().canRequestPackageInstalls()) {
+                    updateDialogShown = false;
+                    Intent permIntent = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                            Uri.parse("package:" + getPackageName()));
+                    startActivity(permIntent);
+                    return;
+                }
+            }
+
+            Uri apkUri = FileProvider.getUriForFile(this, getPackageName() + ".fileprovider", apkFile);
+            Intent intent = new Intent(Intent.ACTION_VIEW);
+            intent.setDataAndType(apkUri, "application/vnd.android.package-archive");
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(intent);
+        } catch (Exception ignored) {}
+    }
     private final Runnable uiUpdater = new Runnable() {
         @Override
         public void run() {
@@ -199,7 +372,6 @@ public class MainActivity extends AppCompatActivity {
         }
     };
 
-
     private void buildEqualizerUI() {
         TextView eqTitle = new TextView(this);
         eqTitle.setText("Эквалайзер и Бас (AIMP-модуль)");
@@ -211,8 +383,8 @@ public class MainActivity extends AppCompatActivity {
 
         short bands = RadioService.equalizer.getNumberOfBands();
         short[] range = RadioService.equalizer.getBandLevelRange();
-        short min = range [0];
-        short max = range [1];
+        short min = range[0];
+        short max = range[1];
 
         List<SeekBar> bandBars = new ArrayList<>();
 
