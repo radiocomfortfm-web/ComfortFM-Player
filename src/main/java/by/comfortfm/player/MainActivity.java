@@ -40,8 +40,8 @@ import java.util.List;
 
 public class MainActivity extends AppCompatActivity {
 
-    private static final int CURRENT_VERSION = 30;
-    private static final String VERSION_LABEL = "ver 1.30";
+    private static final int CURRENT_VERSION = 31;
+    private static final String VERSION_LABEL = "ver 1.31";
     private static final String BASE_HOST = "https://" + "comfortfm" + ".by";
     private static final String VERSION_URL = BASE_HOST + "/version.txt";
     private static final String APK_URL = BASE_HOST + "/files/ComfortFM.apk";
@@ -73,7 +73,7 @@ public class MainActivity extends AppCompatActivity {
 
         TextView verBadge = new TextView(this);
         verBadge.setText(VERSION_LABEL);
-        verBadge.setTextColor(Color.parseColor("#5A657D"));
+        verBadge.setTextColor(Color.parseColor("#9AA4B8"));
         verBadge.setTextSize(11);
         verBadge.setGravity(Gravity.END);
         verBadge.setPadding(0, 0, 0, 8);
@@ -158,6 +158,46 @@ public class MainActivity extends AppCompatActivity {
         volParams.bottomMargin = 36;
         root.addView(volSeek, volParams);
 
+        boolean keepPlayingBt = prefs.getBoolean("keep_playing_bt", true);
+        RadioService.setKeepPlayingOnHeadsetDisconnect(keepPlayingBt);
+
+        Button btnHeadsetMode = new Button(this);
+        btnHeadsetMode.setAllCaps(false);
+        btnHeadsetMode.setTextSize(13);
+        btnHeadsetMode.setTextColor(Color.WHITE);
+        btnHeadsetMode.setPadding(24, 18, 24, 18);
+
+        GradientDrawable btBg = new GradientDrawable();
+        btBg.setCornerRadius(24);
+        btBg.setColor(Color.parseColor(keepPlayingBt ? "#1B3A2F" : "#232A38"));
+        btnHeadsetMode.setBackground(btBg);
+        btnHeadsetMode.setText(keepPlayingBt
+                ? "🎧 Кейс наушников закрыт → В динамик 🔊"
+                : "🎧 Кейс наушников закрыт → Пауза ⏸️");
+
+        LinearLayout.LayoutParams btParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        btParams.bottomMargin = 32;
+        root.addView(btnHeadsetMode, btParams);
+
+        btnHeadsetMode.setOnClickListener(v -> {
+            boolean newState = !prefs.getBoolean("keep_playing_bt", true);
+            prefs.edit().putBoolean("keep_playing_bt", newState).apply();
+            RadioService.setKeepPlayingOnHeadsetDisconnect(newState);
+
+            btBg.setColor(Color.parseColor(newState ? "#1B3A2F" : "#232A38"));
+            btnHeadsetMode.setText(newState
+                    ? "🎧 Кейс наушников закрыт → В динамик 🔊"
+                    : "🎧 Кейс наушников закрыт → Пауза ⏸️");
+
+            android.widget.Toast.makeText(this,
+                    newState
+                            ? "Убрали наушники в кейс — музыка продолжит играть через динамик"
+                            : "Убрали наушники в кейс — музыка встанет на паузу",
+                    android.widget.Toast.LENGTH_SHORT).show();
+        });
+
+        
         eqContainer = new LinearLayout(this);
         eqContainer.setOrientation(LinearLayout.VERTICAL);
         eqContainer.setPadding(24, 24, 24, 24);
