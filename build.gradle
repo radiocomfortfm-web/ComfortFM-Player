@@ -2,7 +2,7 @@ plugins {
     id 'com.android.application' version '8.1.4'
 }
 
-def buildNumber = (System.getenv("GITHUB_RUN_NUMBER") ?: "32").toInteger()
+def buildNumber = (System.getenv("GITHUB_RUN_NUMBER") ?: "39").toInteger()
 
 android {
     namespace 'by.comfortfm.player'
@@ -16,9 +16,22 @@ android {
         versionName "1." + buildNumber
     }
 
+    signingConfigs {
+        comfort {
+            storeFile file("comfortfm.jks")
+            storePassword "comfortfm2025"
+            keyAlias "comfortfm"
+            keyPassword "comfortfm2025"
+        }
+    }
+
     buildTypes {
+        debug {
+            signingConfig signingConfigs.comfort
+        }
         release {
             minifyEnabled false
+            signingConfig signingConfigs.comfort
         }
     }
 
