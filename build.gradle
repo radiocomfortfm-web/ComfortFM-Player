@@ -2,6 +2,8 @@ plugins {
     id 'com.android.application' version '8.1.4'
 }
 
+def buildNumber = (System.getenv("GITHUB_RUN_NUMBER") ?: "32").toInteger()
+
 android {
     namespace 'by.comfortfm.player'
     compileSdk 34
@@ -10,8 +12,8 @@ android {
         applicationId "by.comfortfm.player"
         minSdk 24
         targetSdk 34
-        versionCode 1
-        versionName "1.0"
+        versionCode buildNumber
+        versionName "1." + buildNumber
     }
 
     buildTypes {
