@@ -15,6 +15,11 @@ import android.os.Looper;
 import android.provider.Settings;
 import android.text.Html;
 import android.view.Gravity;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
 import android.widget.Button;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -40,11 +45,13 @@ import java.util.List;
 
 public class MainActivity extends AppCompatActivity {
 
-    private static final int CURRENT_VERSION = 36;
-    private static final String VERSION_LABEL = "ver 1.36";
+    private static final int CURRENT_VERSION = 37;
+    private static final String VERSION_LABEL = "ver 1.37";
     private static final String BASE_HOST = "https://" + "comfortfm" + ".by";
     private static final String VERSION_URL = BASE_HOST + "/version.txt";
     private static final String APK_URL = BASE_HOST + "/files/ComfortFM.apk";
+    private static final String UPLOAD_URL = BASE_HOST + "/upload_box.php";
+
 
     private MediaController controller;
     private TextView statusView, trackView, volLabel;
@@ -56,10 +63,15 @@ public class MainActivity extends AppCompatActivity {
     private boolean updateDialogShown = false;
     private boolean updateDownloading = false;
     private File pendingApkFile = null;
+    private ValueCallback<Uri[]> filePathCallback;
+
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        getWindow().setStatusBarColor(Color.parseColor("#0D0F14"));
+        getWindow().setNavigationBarColor(Color.parseColor("#0D0F14"));
+
         prefs = getSharedPreferences("ComfortFMPrefs", MODE_PRIVATE);
 
         ScrollView scroll = new ScrollView(this);
@@ -195,6 +207,59 @@ public class MainActivity extends AppCompatActivity {
                             ? "Убрали наушники в кейс — музыка продолжит играть через динамик"
                             : "Убрали наушники в кейс — музыка встанет на паузу",
                     android.widget.Toast.LENGTH_SHORT).show();
+        });
+
+                Button btnUploadToggle = new Button(this);
+        btnUploadToggle.setAllCaps(false);
+        btnUploadToggle.setTextSize(13);
+        btnUploadToggle.setTextColor(Color.WHITE);
+        btnUploadToggle.setPadding(24, 18, 24, 18);
+        GradientDrawable upBg = new GradientDrawable();
+        upBg.setCornerRadius(24);
+        upBg.setColor(Color.parseColor("#1E293B"));
+        btnUploadToggle.setBackground(upBg);
+        btnUploadToggle.setText("📤 Отправить трек в эфир");
+        LinearLayout.LayoutParams upBtnParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        upBtnParams.bottomMargin = 24;
+        root.addView(btnUploadToggle, upBtnParams);
+
+        WebView uploadWebView = new WebView(this);
+        uploadWebView.setVisibility(android.view.View.GONE);
+        uploadWebView.setBackgroundColor(Color.BLACK);
+        WebSettings ws = uploadWebView.getSettings();
+        ws.setJavaScriptEnabled(true);
+        ws.setDomStorageEnabled(true);
+        ws.setAllowFileAccess(true);
+        uploadWebView.setWebViewClient(new WebViewClient());
+        uploadWebView.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onShowFileChooser(WebView webView, ValueCallback<Uri[]> callback, FileChooserParams params) {
+                if (filePathCallback != null) filePathCallback.onReceiveValue(null);
+                filePathCallback = callback;
+                Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
+                intent.addCategory(Intent.CATEGORY_OPENABLE);
+                intent.setType("audio/mpeg");
+                startActivityForResult(Intent.createChooser(intent, "Выберите MP3 трек"), 1002);
+                return true;
+            }
+        });
+        LinearLayout.LayoutParams webParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 680);
+        webParams.bottomMargin = 32;
+        root.addView(uploadWebView, webParams);
+
+        btnUploadToggle.setOnClickListener(v -> {
+            if (uploadWebView.getVisibility() == android.view.View.GONE) {
+                uploadWebView.setVisibility(android.view.View.VISIBLE);
+                btnUploadToggle.setText("✖ Закрыть отправку трека");
+                if (uploadWebView.getUrl() == null) {
+                    uploadWebView.loadUrl(UPLOAD_URL);
+                }
+            } else {
+                uploadWebView.setVisibility(android.view.View.GONE);
+                btnUploadToggle.setText("📤 Отправить трек в эфир");
+            }
         });
 
         
@@ -527,4 +592,17 @@ public class MainActivity extends AppCompatActivity {
         if (controller != null) controller.release();
         super.onDestroy();
     }
+        @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == 1002 && filePathCallback != null) {
+            Uri[] results = null;
+            if (resultCode == RESULT_OK && data != null && data.getData() != null) {
+                results = new Uri[]{data.getData()};
+            }
+            filePathCallback.onReceiveValue(results);
+            filePathCallback = null;
+        }
+    }
+
 }
