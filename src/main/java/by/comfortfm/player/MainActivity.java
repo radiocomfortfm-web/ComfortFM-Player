@@ -45,8 +45,8 @@ import java.util.List;
 
 public class MainActivity extends AppCompatActivity {
 
-    private static final int CURRENT_VERSION = 39;
-    private static final String VERSION_LABEL = "ver 1.39";
+    private static final int CURRENT_VERSION = 40;
+    private static final String VERSION_LABEL = "ver 1.40";
     private static final String BASE_HOST = "https://" + "comfortfm" + ".by";
     private static final String VERSION_URL = BASE_HOST + "/version.txt";
     private static final String APK_URL = BASE_HOST + "/files/ComfortFM.apk";
@@ -64,6 +64,8 @@ public class MainActivity extends AppCompatActivity {
     private boolean updateDownloading = false;
     private File pendingApkFile = null;
     private ValueCallback<Uri[]> filePathCallback;
+    private String lastMeasuredTrack = "";
+    private long trackStartTimeMs = 0L;
 
 
     @Override
@@ -481,7 +483,23 @@ public class MainActivity extends AppCompatActivity {
     private final Runnable uiUpdater = new Runnable() {
         @Override
         public void run() {
-            trackView.setText(Html.fromHtml(RadioService.currentTrackHtml, Html.FROM_HTML_MODE_LEGACY));
+            String rawHtml = RadioService.currentTrackHtml != null ? RadioService.currentTrackHtml : "";
+            String plainTrack = RadioService.currentTrack != null ? RadioService.currentTrack : "";
+            String timerSuffix = "";
+            if (!plainTrack.isEmpty() && !plainTrack.contains("Прямой эфир")) {
+                if (!plainTrack.equals(lastMeasuredTrack)) {
+                    lastMeasuredTrack = plainTrack;
+                    trackStartTimeMs = System.currentTimeMillis();
+                }
+                long elapsedSec = (System.currentTimeMillis() - trackStartTimeMs) / 1000L;
+                long mins = elapsedSec / 60L;
+                long secs = elapsedSec % 60L;
+                timerSuffix = String.format(" <font color='#8A9AB0'><small>[%02d:%02d]</small></font>", mins, secs);
+            } else {
+                lastMeasuredTrack = "";
+            }
+            trackView.setText(Html.fromHtml(rawHtml + timerSuffix, Html.FROM_HTML_MODE_LEGACY));
+
             if (controller != null && controller.isPlaying()) {
                 btnPlay.setText("⏸");
                 statusView.setText("● В ЭФИРЕ");
