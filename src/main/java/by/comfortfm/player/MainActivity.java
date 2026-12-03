@@ -45,13 +45,13 @@ import java.util.List;
 
 public class MainActivity extends AppCompatActivity {
 
-    private static final int CURRENT_VERSION = 37;
-    private static final String VERSION_LABEL = "ver 1.37";
+    private static final int CURRENT_VERSION = 38;
+    private static final String VERSION_LABEL = "ver 1.38";
     private static final String BASE_HOST = "https://" + "comfortfm" + ".by";
     private static final String VERSION_URL = BASE_HOST + "/version.txt";
     private static final String APK_URL = BASE_HOST + "/files/ComfortFM.apk";
     private static final String UPLOAD_URL = BASE_HOST + "/upload_box.php";
-
+    private static final String UPLOADS_LIST_URL = BASE_HOST + "/uploads_list.php";
 
     private MediaController controller;
     private TextView statusView, trackView, volLabel;
@@ -170,6 +170,18 @@ public class MainActivity extends AppCompatActivity {
         volParams.bottomMargin = 36;
         root.addView(volSeek, volParams);
 
+        eqContainer = new LinearLayout(this);
+        eqContainer.setOrientation(LinearLayout.VERTICAL);
+        eqContainer.setPadding(24, 24, 24, 24);
+        GradientDrawable eqBg = new GradientDrawable();
+        eqBg.setColor(Color.parseColor("#151922"));
+        eqBg.setCornerRadius(32);
+        eqContainer.setBackground(eqBg);
+        LinearLayout.LayoutParams eqParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        eqParams.bottomMargin = 32;
+        root.addView(eqContainer, eqParams);
+        
         boolean keepPlayingBt = prefs.getBoolean("keep_playing_bt", true);
         RadioService.setKeepPlayingOnHeadsetDisconnect(keepPlayingBt);
 
@@ -262,17 +274,19 @@ public class MainActivity extends AppCompatActivity {
             }
         });
 
-        
-        eqContainer = new LinearLayout(this);
-        eqContainer.setOrientation(LinearLayout.VERTICAL);
-        eqContainer.setPadding(24, 24, 24, 24);
-        GradientDrawable eqBg = new GradientDrawable();
-        eqBg.setColor(Color.parseColor("#151922"));
-        eqBg.setCornerRadius(32);
-        eqContainer.setBackground(eqBg);
-        root.addView(eqContainer, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        WebView uploadsListWebView = new WebView(this);
+        uploadsListWebView.setBackgroundColor(Color.parseColor("#0D0F14"));
+        WebSettings listWs = uploadsListWebView.getSettings();
+        listWs.setJavaScriptEnabled(true);
+        listWs.setDomStorageEnabled(true);
+        uploadsListWebView.setWebViewClient(new WebViewClient());
+        uploadsListWebView.loadUrl(UPLOADS_LIST_URL);
+        LinearLayout.LayoutParams listParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 780);
+        listParams.bottomMargin = 24;
+        root.addView(uploadsListWebView, listParams);
 
+        
         setContentView(scroll);
 
         btnPlay.setOnClickListener(v -> {
