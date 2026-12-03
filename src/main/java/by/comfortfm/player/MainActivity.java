@@ -45,8 +45,8 @@ import java.util.List;
 
 public class MainActivity extends AppCompatActivity {
 
-    private static final int CURRENT_VERSION = 38;
-    private static final String VERSION_LABEL = "ver 1.38";
+    private static final int CURRENT_VERSION = 39;
+    private static final String VERSION_LABEL = "ver 1.39";
     private static final String BASE_HOST = "https://" + "comfortfm" + ".by";
     private static final String VERSION_URL = BASE_HOST + "/version.txt";
     private static final String APK_URL = BASE_HOST + "/files/ComfortFM.apk";
@@ -279,12 +279,21 @@ public class MainActivity extends AppCompatActivity {
         WebSettings listWs = uploadsListWebView.getSettings();
         listWs.setJavaScriptEnabled(true);
         listWs.setDomStorageEnabled(true);
+        listWs.setUseWideViewPort(true);
+        listWs.setLoadWithOverviewMode(true);
+        listWs.setBuiltInZoomControls(true);
+        listWs.setDisplayZoomControls(false);
         uploadsListWebView.setWebViewClient(new WebViewClient());
+        uploadsListWebView.setOnTouchListener((v, event) -> {
+            v.getParent().requestDisallowInterceptTouchEvent(true);
+            return false;
+        });
         uploadsListWebView.loadUrl(UPLOADS_LIST_URL);
         LinearLayout.LayoutParams listParams = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 780);
+                LinearLayout.LayoutParams.MATCH_PARENT, 850);
         listParams.bottomMargin = 24;
         root.addView(uploadsListWebView, listParams);
+
 
         
         setContentView(scroll);
