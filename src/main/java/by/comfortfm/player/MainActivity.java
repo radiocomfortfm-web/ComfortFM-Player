@@ -45,8 +45,8 @@ import java.util.List;
 
 public class MainActivity extends AppCompatActivity {
 
-    private static final int CURRENT_VERSION = 40;
-    private static final String VERSION_LABEL = "ver 1.40";
+    private static final int CURRENT_VERSION = 41;
+    private static final String VERSION_LABEL = "ver 1.41";
     private static final String BASE_HOST = "https://" + "comfortfm" + ".by";
     private static final String VERSION_URL = BASE_HOST + "/version.txt";
     private static final String APK_URL = BASE_HOST + "/files/ComfortFM.apk";
@@ -494,7 +494,8 @@ public class MainActivity extends AppCompatActivity {
                 long elapsedSec = (System.currentTimeMillis() - trackStartTimeMs) / 1000L;
                 long mins = elapsedSec / 60L;
                 long secs = elapsedSec % 60L;
-                timerSuffix = String.format(" <font color='#8A9AB0'><small>[%02d:%02d]</small></font>", mins, secs);
+                timerSuffix = String.format("&nbsp;&nbsp;<span style='color:#888888;'><small>[%02d:%02d]</small></span>", mins, secs);
+
             } else {
                 lastMeasuredTrack = "";
             }
