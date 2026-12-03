@@ -45,8 +45,8 @@ import java.util.List;
 
 public class MainActivity extends AppCompatActivity {
 
-    private static final int CURRENT_VERSION = 41;
-    private static final String VERSION_LABEL = "ver 1.41";
+    private static final int CURRENT_VERSION = 42;
+    private static final String VERSION_LABEL = "ver 1.42";
     private static final String BASE_HOST = "https://" + "comfortfm" + ".by";
     private static final String VERSION_URL = BASE_HOST + "/version.txt";
     private static final String APK_URL = BASE_HOST + "/files/ComfortFM.apk";
@@ -483,9 +483,10 @@ public class MainActivity extends AppCompatActivity {
     private final Runnable uiUpdater = new Runnable() {
         @Override
         public void run() {
-            String rawHtml = RadioService.currentTrackHtml != null ? RadioService.currentTrackHtml : "";
+                      String rawHtml = RadioService.currentTrackHtml != null ? RadioService.currentTrackHtml : "";
             String plainTrack = RadioService.currentTrack != null ? RadioService.currentTrack : "";
-            String timerSuffix = "";
+            android.text.SpannableStringBuilder sb = new android.text.SpannableStringBuilder(
+                    Html.fromHtml(rawHtml, Html.FROM_HTML_MODE_LEGACY));
             if (!plainTrack.isEmpty() && !plainTrack.contains("Прямой эфир")) {
                 if (!plainTrack.equals(lastMeasuredTrack)) {
                     lastMeasuredTrack = plainTrack;
@@ -494,12 +495,17 @@ public class MainActivity extends AppCompatActivity {
                 long elapsedSec = (System.currentTimeMillis() - trackStartTimeMs) / 1000L;
                 long mins = elapsedSec / 60L;
                 long secs = elapsedSec % 60L;
-                timerSuffix = String.format("&nbsp;&nbsp;<span style='color:#888888;'><small>[%02d:%02d]</small></span>", mins, secs);
-
+                String timerText = String.format("  [%02d:%02d]", mins, secs);
+                int start = sb.length();
+                sb.append(timerText);
+                sb.setSpan(new android.text.style.ForegroundColorSpan(Color.parseColor("#888888")),
+                        start, sb.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                sb.setSpan(new android.text.style.RelativeSizeSpan(0.85f),
+                        start, sb.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             } else {
                 lastMeasuredTrack = "";
             }
-            trackView.setText(Html.fromHtml(rawHtml + timerSuffix, Html.FROM_HTML_MODE_LEGACY));
+            trackView.setText(sb);
 
             if (controller != null && controller.isPlaying()) {
                 btnPlay.setText("⏸");
