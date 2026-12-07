@@ -48,7 +48,7 @@ public class MainActivity extends AppCompatActivity {
 
     private static final int CURRENT_VERSION = 43;
     private static final String VERSION_LABEL = "ver 1.43";
-    private static final String BASE_HOST = "https://" + "comfortfm" + ".by";
+    private static final String BASE_HOST = "https://comfortfm.by";
     private static final String VERSION_URL = BASE_HOST + "/version.txt";
     private static final String APK_URL = BASE_HOST + "/files/ComfortFM.apk";
     private static final String UPLOAD_URL = BASE_HOST + "/upload_box.php";
@@ -247,17 +247,7 @@ public class MainActivity extends AppCompatActivity {
         ws.setDomStorageEnabled(true);
         ws.setAllowFileAccess(true);
 
-        uploadWebView.addJavascriptInterface(new Object() {
-            @JavascriptInterface
-            public void onServerStatus(final String text, final boolean isOk) {
-                if (text == null || text.trim().isEmpty()) return;
-                runOnUiThread(() -> new AlertDialog.Builder(MainActivity.this)
-                        .setTitle(isOk ? "✅ Трек принят в эфир" : "⚠️ Отправка отклонена")
-                        .setMessage(text.trim())
-                        .setPositiveButton("Понятно", null)
-                        .show());
-            }
-        }, "AndroidBridge");
+        uploadWebView.addJavascriptInterface(new UploadBridge(), "AndroidBridge");
 
         uploadWebView.setWebViewClient(new WebViewClient() {
             @Override
@@ -371,6 +361,23 @@ public class MainActivity extends AppCompatActivity {
 
         handler.post(uiUpdater);
         checkForUpdatesSilently();
+    }
+
+    private class UploadBridge {
+        @JavascriptInterface
+        public void onServerStatus(final String text, final boolean isOk) {
+            if (text == null || text.trim().isEmpty()) return;
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    new AlertDialog.Builder(MainActivity.this)
+                            .setTitle(isOk ? "✅ Трек принят в эфир" : "⚠️ Отправка отклонена")
+                            .setMessage(text.trim())
+                            .setPositiveButton("Понятно", null)
+                            .show();
+                }
+            });
+        }
     }
 
     @Override
