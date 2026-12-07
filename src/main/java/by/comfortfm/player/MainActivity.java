@@ -46,8 +46,8 @@ import java.util.List;
 
 public class MainActivity extends AppCompatActivity {
 
-    private static final int CURRENT_VERSION = 44;
-    private static final String VERSION_LABEL = "ver 1.44";
+    private static final int CURRENT_VERSION = 45;
+    private static final String VERSION_LABEL = "ver 1.45";
     private static final String BASE_HOST = "https://comfortfm.by";
     private static final String VERSION_URL = BASE_HOST + "/version.txt";
     private static final String APK_URL = BASE_HOST + "/files/ComfortFM.apk";
@@ -68,17 +68,17 @@ public class MainActivity extends AppCompatActivity {
     private String lastMeasuredTrack = "";
     private long trackStartTimeMs = 0L;
 
-    private class UploadBridge {
+    public class UploadBridge {
         @JavascriptInterface
         public void onServerStatus(final String text, final boolean isOk) {
             if (text == null || text.trim().isEmpty()) return;
-            final String cleanText = text.trim();
             runOnUiThread(new Runnable() {
                 @Override
                 public void run() {
+                    if (isFinishing()) return;
                     new AlertDialog.Builder(MainActivity.this)
                             .setTitle(isOk ? "✅ Трек принят в эфир" : "⚠️ Отправка отклонена")
-                            .setMessage(cleanText)
+                            .setMessage(text.trim())
                             .setPositiveButton("Понятно", null)
                             .show();
                 }
@@ -570,6 +570,15 @@ public class MainActivity extends AppCompatActivity {
         }
     };
 
+    private void applyFactoryDefaultPreset() {
+        if (RadioService.equalizer == null) return;
+        try {
+            if (RadioService.equalizer.getNumberOfPresets() > 0) {
+                RadioService.equalizer.usePreset((short) 0);
+            }
+        } catch (Exception ignored) {}
+    }
+
     private void buildEqualizerUI() {
         TextView eqTitle = new TextView(this);
         eqTitle.setText("Эквалайзер и Бас (AIMP-модуль)");
@@ -584,21 +593,22 @@ public class MainActivity extends AppCompatActivity {
         short min = range[0];
         short max = range[1];
 
+        boolean hasSavedEq = false;
+        for (short i = 0; i < bands; i++) {
+            if (prefs.contains("eq_" + i)) {
+                hasSavedEq = true;
+                break;
+            }
+        }
+        if (!hasSavedEq) {
+            applyFactoryDefaultPreset();
+        }
+
         List<SeekBar> bandBars = new ArrayList<>();
-        final short[] nativeEqLevels = new short[bands];
 
         for (short i = 0; i < bands; i++) {
             final short band = i;
             int freqHz = RadioService.equalizer.getCenterFreq(band) / 1000;
-
-            short currentSysLevel = RadioService.equalizer.getBandLevel(band);
-            if (prefs.contains("eq_native_" + band)) {
-                nativeEqLevels[band] = (short) prefs.getInt("eq_native_" + band, 0);
-            } else {
-                nativeEqLevels[band] = currentSysLevel;
-                prefs.edit().putInt("eq_native_" + band, currentSysLevel).apply();
-            }
-
             TextView lbl = new TextView(this);
             lbl.setText(freqHz + " Гц");
             lbl.setTextColor(Color.parseColor("#9AA4B8"));
@@ -665,11 +675,11 @@ public class MainActivity extends AppCompatActivity {
         resetParams.topMargin = 24;
         resetBtn.setOnClickListener(v -> {
             SharedPreferences.Editor ed = prefs.edit();
+            applyFactoryDefaultPreset();
             for (short i = 0; i < bandBars.size(); i++) {
-                short defVal = nativeEqLevels[i];
-                if (RadioService.equalizer != null) RadioService.equalizer.setBandLevel(i, defVal);
-                bandBars.get(i).setProgress(defVal - min);
-                ed.putInt("eq_" + i, defVal);
+                short factoryVal = (RadioService.equalizer != null) ? RadioService.equalizer.getBandLevel(i) : 0;
+                bandBars.get(i).setProgress(factoryVal - min);
+                ed.remove("eq_" + i);
             }
             if (RadioService.bassBoost != null) RadioService.bassBoost.setStrength((short) 0);
             if (finalBass != null) finalBass.setProgress(0);
