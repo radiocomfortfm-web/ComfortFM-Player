@@ -46,8 +46,8 @@ import java.util.List;
 
 public class MainActivity extends AppCompatActivity {
 
-    private static final int CURRENT_VERSION = 43;
-    private static final String VERSION_LABEL = "ver 1.43";
+    private static final int CURRENT_VERSION = 44;
+    private static final String VERSION_LABEL = "ver 1.44";
     private static final String BASE_HOST = "https://comfortfm.by";
     private static final String VERSION_URL = BASE_HOST + "/version.txt";
     private static final String APK_URL = BASE_HOST + "/files/ComfortFM.apk";
@@ -67,6 +67,24 @@ public class MainActivity extends AppCompatActivity {
     private ValueCallback<Uri[]> filePathCallback;
     private String lastMeasuredTrack = "";
     private long trackStartTimeMs = 0L;
+
+    private class UploadBridge {
+        @JavascriptInterface
+        public void onServerStatus(final String text, final boolean isOk) {
+            if (text == null || text.trim().isEmpty()) return;
+            final String cleanText = text.trim();
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    new AlertDialog.Builder(MainActivity.this)
+                            .setTitle(isOk ? "✅ Трек принят в эфир" : "⚠️ Отправка отклонена")
+                            .setMessage(cleanText)
+                            .setPositiveButton("Понятно", null)
+                            .show();
+                }
+            });
+        }
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -285,7 +303,7 @@ public class MainActivity extends AppCompatActivity {
             }
         });
         LinearLayout.LayoutParams webParams = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 780);
+                LinearLayout.LayoutParams.MATCH_PARENT, 940);
         webParams.bottomMargin = 32;
         root.addView(uploadWebView, webParams);
 
@@ -361,23 +379,6 @@ public class MainActivity extends AppCompatActivity {
 
         handler.post(uiUpdater);
         checkForUpdatesSilently();
-    }
-
-    private class UploadBridge {
-        @JavascriptInterface
-        public void onServerStatus(final String text, final boolean isOk) {
-            if (text == null || text.trim().isEmpty()) return;
-            runOnUiThread(new Runnable() {
-                @Override
-                public void run() {
-                    new AlertDialog.Builder(MainActivity.this)
-                            .setTitle(isOk ? "✅ Трек принят в эфир" : "⚠️ Отправка отклонена")
-                            .setMessage(text.trim())
-                            .setPositiveButton("Понятно", null)
-                            .show();
-                }
-            });
-        }
     }
 
     @Override
@@ -584,30 +585,18 @@ public class MainActivity extends AppCompatActivity {
         short max = range[1];
 
         List<SeekBar> bandBars = new ArrayList<>();
-        final short[] initialEqLevels = new short[bands];
-        final short initialBassLevel = 350;
+        final short[] nativeEqLevels = new short[bands];
 
         for (short i = 0; i < bands; i++) {
             final short band = i;
             int freqHz = RadioService.equalizer.getCenterFreq(band) / 1000;
 
-            short factoryDefault;
-            if (i == 0) factoryDefault = (short) Math.min(max, 450);
-            else if (i == 1) factoryDefault = (short) Math.min(max, 200);
-            else if (i == bands - 1) factoryDefault = (short) Math.min(max, 450);
-            else if (i == bands - 2) factoryDefault = (short) Math.min(max, 250);
-            else factoryDefault = 0;
-
-            if (prefs.contains("eq_default_" + band)) {
-                initialEqLevels[band] = (short) prefs.getInt("eq_default_" + band, factoryDefault);
+            short currentSysLevel = RadioService.equalizer.getBandLevel(band);
+            if (prefs.contains("eq_native_" + band)) {
+                nativeEqLevels[band] = (short) prefs.getInt("eq_native_" + band, 0);
             } else {
-                initialEqLevels[band] = factoryDefault;
-                prefs.edit().putInt("eq_default_" + band, factoryDefault).apply();
-            }
-
-            if (!prefs.contains("eq_" + band) && RadioService.equalizer != null) {
-                RadioService.equalizer.setBandLevel(band, initialEqLevels[band]);
-                prefs.edit().putInt("eq_" + band, initialEqLevels[band]).apply();
+                nativeEqLevels[band] = currentSysLevel;
+                prefs.edit().putInt("eq_native_" + band, currentSysLevel).apply();
             }
 
             TextView lbl = new TextView(this);
@@ -637,11 +626,6 @@ public class MainActivity extends AppCompatActivity {
 
         SeekBar bassBarRef = null;
         if (RadioService.bassBoost != null) {
-            if (!prefs.contains("bass")) {
-                RadioService.bassBoost.setStrength(initialBassLevel);
-                prefs.edit().putInt("bass", initialBassLevel).apply();
-            }
-
             TextView bassLbl = new TextView(this);
             bassLbl.setText("Усиление басов (BassBoost)");
             bassLbl.setTextColor(Color.parseColor("#00E5FF"));
@@ -651,7 +635,7 @@ public class MainActivity extends AppCompatActivity {
 
             SeekBar bassBar = new SeekBar(this);
             bassBar.setMax(1000);
-            bassBar.setProgress(prefs.getInt("bass", initialBassLevel));
+            bassBar.setProgress(prefs.getInt("bass", 0));
             bassBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
                 @Override
                 public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
@@ -682,14 +666,14 @@ public class MainActivity extends AppCompatActivity {
         resetBtn.setOnClickListener(v -> {
             SharedPreferences.Editor ed = prefs.edit();
             for (short i = 0; i < bandBars.size(); i++) {
-                short defVal = initialEqLevels[i];
+                short defVal = nativeEqLevels[i];
                 if (RadioService.equalizer != null) RadioService.equalizer.setBandLevel(i, defVal);
                 bandBars.get(i).setProgress(defVal - min);
                 ed.putInt("eq_" + i, defVal);
             }
-            if (RadioService.bassBoost != null) RadioService.bassBoost.setStrength(initialBassLevel);
-            if (finalBass != null) finalBass.setProgress(initialBassLevel);
-            ed.putInt("bass", initialBassLevel).apply();
+            if (RadioService.bassBoost != null) RadioService.bassBoost.setStrength((short) 0);
+            if (finalBass != null) finalBass.setProgress(0);
+            ed.putInt("bass", 0).apply();
         });
         eqContainer.addView(resetBtn, resetParams);
     }
