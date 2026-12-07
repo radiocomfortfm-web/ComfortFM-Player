@@ -15,6 +15,7 @@ import android.os.Looper;
 import android.provider.Settings;
 import android.text.Html;
 import android.view.Gravity;
+import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
@@ -45,8 +46,8 @@ import java.util.List;
 
 public class MainActivity extends AppCompatActivity {
 
-    private static final int CURRENT_VERSION = 42;
-    private static final String VERSION_LABEL = "ver 1.42";
+    private static final int CURRENT_VERSION = 43;
+    private static final String VERSION_LABEL = "ver 1.43";
     private static final String BASE_HOST = "https://" + "comfortfm" + ".by";
     private static final String VERSION_URL = BASE_HOST + "/version.txt";
     private static final String APK_URL = BASE_HOST + "/files/ComfortFM.apk";
@@ -66,7 +67,6 @@ public class MainActivity extends AppCompatActivity {
     private ValueCallback<Uri[]> filePathCallback;
     private String lastMeasuredTrack = "";
     private long trackStartTimeMs = 0L;
-
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -127,6 +127,7 @@ public class MainActivity extends AppCompatActivity {
         trackView.setPadding(16, 16, 16, 36);
         root.addView(trackView, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
         LinearLayout btnRow = new LinearLayout(this);
         btnRow.setOrientation(LinearLayout.HORIZONTAL);
         btnRow.setGravity(Gravity.CENTER);
@@ -183,7 +184,7 @@ public class MainActivity extends AppCompatActivity {
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         eqParams.bottomMargin = 32;
         root.addView(eqContainer, eqParams);
-        
+
         boolean keepPlayingBt = prefs.getBoolean("keep_playing_bt", true);
         RadioService.setKeepPlayingOnHeadsetDisconnect(keepPlayingBt);
 
@@ -223,7 +224,7 @@ public class MainActivity extends AppCompatActivity {
                     android.widget.Toast.LENGTH_SHORT).show();
         });
 
-                Button btnUploadToggle = new Button(this);
+        Button btnUploadToggle = new Button(this);
         btnUploadToggle.setAllCaps(false);
         btnUploadToggle.setTextSize(13);
         btnUploadToggle.setTextColor(Color.WHITE);
@@ -245,7 +246,42 @@ public class MainActivity extends AppCompatActivity {
         ws.setJavaScriptEnabled(true);
         ws.setDomStorageEnabled(true);
         ws.setAllowFileAccess(true);
-        uploadWebView.setWebViewClient(new WebViewClient());
+
+        uploadWebView.addJavascriptInterface(new Object() {
+            @JavascriptInterface
+            public void onServerStatus(final String text, final boolean isOk) {
+                if (text == null || text.trim().isEmpty()) return;
+                runOnUiThread(() -> new AlertDialog.Builder(MainActivity.this)
+                        .setTitle(isOk ? "✅ Трек принят в эфир" : "⚠️ Отправка отклонена")
+                        .setMessage(text.trim())
+                        .setPositiveButton("Понятно", null)
+                        .show());
+            }
+        }, "AndroidBridge");
+
+        uploadWebView.setWebViewClient(new WebViewClient() {
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                super.onPageFinished(view, url);
+                String hookJs =
+                        "(function(){" +
+                        "  var el = document.getElementById('statusMsg');" +
+                        "  if (!el || el.__hooked) return;" +
+                        "  el.__hooked = true;" +
+                        "  var lastTxt = '';" +
+                        "  var obs = new MutationObserver(function(){" +
+                        "    var t = (el.textContent || '').trim();" +
+                        "    if (!t || t === lastTxt || t.indexOf('Проверка длительности') === 0) return;" +
+                        "    lastTxt = t;" +
+                        "    var ok = (el.style.color === 'rgb(16, 185, 129)' || el.style.color === '#10b981');" +
+                        "    if (window.AndroidBridge) AndroidBridge.onServerStatus(t, ok);" +
+                        "  });" +
+                        "  obs.observe(el, { childList: true, characterData: true, subtree: true });" +
+                        "})();";
+                view.evaluateJavascript(hookJs, null);
+            }
+        });
+
         uploadWebView.setWebChromeClient(new WebChromeClient() {
             @Override
             public boolean onShowFileChooser(WebView webView, ValueCallback<Uri[]> callback, FileChooserParams params) {
@@ -259,7 +295,7 @@ public class MainActivity extends AppCompatActivity {
             }
         });
         LinearLayout.LayoutParams webParams = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 680);
+                LinearLayout.LayoutParams.MATCH_PARENT, 780);
         webParams.bottomMargin = 32;
         root.addView(uploadWebView, webParams);
 
@@ -296,8 +332,6 @@ public class MainActivity extends AppCompatActivity {
         listParams.bottomMargin = 24;
         root.addView(uploadsListWebView, listParams);
 
-
-        
         setContentView(scroll);
 
         btnPlay.setOnClickListener(v -> {
@@ -348,6 +382,7 @@ public class MainActivity extends AppCompatActivity {
             checkForUpdatesSilently();
         }
     }
+
     private void checkForUpdatesSilently() {
         if (updateDownloading || updateDialogShown) return;
 
@@ -385,6 +420,7 @@ public class MainActivity extends AppCompatActivity {
             }
         }).start();
     }
+
     private void downloadUpdateWithResume(int serverVer) {
         if (updateDownloading) return;
         updateDownloading = true;
@@ -480,10 +516,11 @@ public class MainActivity extends AppCompatActivity {
             startActivity(intent);
         } catch (Exception ignored) {}
     }
+
     private final Runnable uiUpdater = new Runnable() {
         @Override
         public void run() {
-                      String rawHtml = RadioService.currentTrackHtml != null ? RadioService.currentTrackHtml : "";
+            String rawHtml = RadioService.currentTrackHtml != null ? RadioService.currentTrackHtml : "";
             String plainTrack = RadioService.currentTrack != null ? RadioService.currentTrack : "";
             android.text.SpannableStringBuilder sb = new android.text.SpannableStringBuilder(
                     Html.fromHtml(rawHtml, Html.FROM_HTML_MODE_LEGACY));
@@ -540,10 +577,32 @@ public class MainActivity extends AppCompatActivity {
         short max = range[1];
 
         List<SeekBar> bandBars = new ArrayList<>();
+        final short[] initialEqLevels = new short[bands];
+        final short initialBassLevel = 350;
 
         for (short i = 0; i < bands; i++) {
             final short band = i;
             int freqHz = RadioService.equalizer.getCenterFreq(band) / 1000;
+
+            short factoryDefault;
+            if (i == 0) factoryDefault = (short) Math.min(max, 450);
+            else if (i == 1) factoryDefault = (short) Math.min(max, 200);
+            else if (i == bands - 1) factoryDefault = (short) Math.min(max, 450);
+            else if (i == bands - 2) factoryDefault = (short) Math.min(max, 250);
+            else factoryDefault = 0;
+
+            if (prefs.contains("eq_default_" + band)) {
+                initialEqLevels[band] = (short) prefs.getInt("eq_default_" + band, factoryDefault);
+            } else {
+                initialEqLevels[band] = factoryDefault;
+                prefs.edit().putInt("eq_default_" + band, factoryDefault).apply();
+            }
+
+            if (!prefs.contains("eq_" + band) && RadioService.equalizer != null) {
+                RadioService.equalizer.setBandLevel(band, initialEqLevels[band]);
+                prefs.edit().putInt("eq_" + band, initialEqLevels[band]).apply();
+            }
+
             TextView lbl = new TextView(this);
             lbl.setText(freqHz + " Гц");
             lbl.setTextColor(Color.parseColor("#9AA4B8"));
@@ -571,6 +630,11 @@ public class MainActivity extends AppCompatActivity {
 
         SeekBar bassBarRef = null;
         if (RadioService.bassBoost != null) {
+            if (!prefs.contains("bass")) {
+                RadioService.bassBoost.setStrength(initialBassLevel);
+                prefs.edit().putInt("bass", initialBassLevel).apply();
+            }
+
             TextView bassLbl = new TextView(this);
             bassLbl.setText("Усиление басов (BassBoost)");
             bassLbl.setTextColor(Color.parseColor("#00E5FF"));
@@ -580,7 +644,7 @@ public class MainActivity extends AppCompatActivity {
 
             SeekBar bassBar = new SeekBar(this);
             bassBar.setMax(1000);
-            bassBar.setProgress(prefs.getInt("bass", 0));
+            bassBar.setProgress(prefs.getInt("bass", initialBassLevel));
             bassBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
                 @Override
                 public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
@@ -611,13 +675,14 @@ public class MainActivity extends AppCompatActivity {
         resetBtn.setOnClickListener(v -> {
             SharedPreferences.Editor ed = prefs.edit();
             for (short i = 0; i < bandBars.size(); i++) {
-                if (RadioService.equalizer != null) RadioService.equalizer.setBandLevel(i, (short) 0);
-                bandBars.get(i).setProgress(-min);
-                ed.putInt("eq_" + i, 0);
+                short defVal = initialEqLevels[i];
+                if (RadioService.equalizer != null) RadioService.equalizer.setBandLevel(i, defVal);
+                bandBars.get(i).setProgress(defVal - min);
+                ed.putInt("eq_" + i, defVal);
             }
-            if (RadioService.bassBoost != null) RadioService.bassBoost.setStrength((short) 0);
-            if (finalBass != null) finalBass.setProgress(0);
-            ed.putInt("bass", 0).apply();
+            if (RadioService.bassBoost != null) RadioService.bassBoost.setStrength(initialBassLevel);
+            if (finalBass != null) finalBass.setProgress(initialBassLevel);
+            ed.putInt("bass", initialBassLevel).apply();
         });
         eqContainer.addView(resetBtn, resetParams);
     }
@@ -640,7 +705,8 @@ public class MainActivity extends AppCompatActivity {
         if (controller != null) controller.release();
         super.onDestroy();
     }
-        @Override
+
+    @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode == 1002 && filePathCallback != null) {
@@ -652,5 +718,4 @@ public class MainActivity extends AppCompatActivity {
             filePathCallback = null;
         }
     }
-
 }
