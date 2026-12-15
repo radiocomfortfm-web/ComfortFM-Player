@@ -75,6 +75,8 @@ public class MainActivity extends AppCompatActivity {
         getWindow().setNavigationBarColor(Color.parseColor("#0D0F14"));
 
         prefs = getSharedPreferences("ComfortFMPrefs", MODE_PRIVATE);
+        
+        handler.postDelayed(() -> {
 
                 if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
             android.os.PowerManager pm = (android.os.PowerManager) getSystemService(POWER_SERVICE);
@@ -86,6 +88,7 @@ public class MainActivity extends AppCompatActivity {
                 } catch (Exception ignored) {}
             }
         }
+        }, 800);
 
 
         ScrollView scroll = new ScrollView(this);
