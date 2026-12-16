@@ -49,9 +49,9 @@ import java.nio.charset.StandardCharsets;
 public class RadioService extends MediaSessionService {
 
     private static final String BASE_HOST = "https://" + "comfortfm" + ".by";
-    public static final String STREAM_URL = BASE_HOST + "/play/stream.php";
+    public static final String STREAM_URL = BASE_HOST + "/play/stream.php?src=app";
     public static final String TRACK_URL = BASE_HOST + "/trekonline-1.txt";
-    public static final String PING_URL = BASE_HOST + "/play/online.php?ping=1";
+    public static final String PING_URL = BASE_HOST + "/play/online.php?ping=1&src=app";
     public static final String ACTION_STOP_SERVICE = "BY_COMFORTFM_ACTION_STOP";
     private static final String CHANNEL_ID = "comfortfm_radio_channel";
 
@@ -99,7 +99,7 @@ public class RadioService extends MediaSessionService {
                 .setHandleAudioBecomingNoisy(!keepPlayingOnHeadsetDisconnect)
                 .build();
         player.setVolume(internalVolume);
-        player.setMediaItem(buildMediaItem(currentTrack, STREAM_URL + "?t=" + System.currentTimeMillis()), false);
+        player.setMediaItem(buildMediaItem(currentTrack, STREAM_URL + "&t=" + System.currentTimeMillis()), false);
 
         try {
             int sessionId = player.getAudioSessionId();
@@ -153,7 +153,6 @@ public class RadioService extends MediaSessionService {
                     }
                 }
             }
-
             @Override
             public void onPlaybackSuppressionReasonChanged(int playbackSuppressionReason) {
                 long now = System.currentTimeMillis();
@@ -198,7 +197,7 @@ public class RadioService extends MediaSessionService {
                             MediaSession session, MediaSession.ControllerInfo controller) {
                         shouldBePlaying = true;
                         MediaItem liveItem = buildMediaItem(
-                                currentTrack, STREAM_URL + "?t=" + System.currentTimeMillis());
+                                currentTrack, STREAM_URL + "&t=" + System.currentTimeMillis());
                         return Futures.immediateFuture(
                                 new MediaSession.MediaItemsWithStartPosition(
                                         ImmutableList.of(liveItem), 0, C.TIME_UNSET));
@@ -272,7 +271,7 @@ public class RadioService extends MediaSessionService {
         try {
             player.stop();
             player.clearMediaItems();
-            player.setMediaItem(buildMediaItem(currentTrack, STREAM_URL + "?t=" + System.currentTimeMillis()));
+            player.setMediaItem(buildMediaItem(currentTrack, STREAM_URL + "&t=" + System.currentTimeMillis()));
             player.prepare();
             player.play();
             lastAudioTick = System.currentTimeMillis();
@@ -296,6 +295,7 @@ public class RadioService extends MediaSessionService {
             jumpToLiveStream();
         }
     };
+
     private final Runnable streamWatchdog = new Runnable() {
         @Override
         public void run() {
