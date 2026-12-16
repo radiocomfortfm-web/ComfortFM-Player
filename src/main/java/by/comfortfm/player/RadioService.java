@@ -36,6 +36,8 @@ import androidx.media3.session.MediaSession;
 import androidx.media3.session.MediaSessionService;
 import androidx.media3.session.MediaStyleNotificationHelper;
 import com.google.common.collect.ImmutableList;
+import com.google.common.util.concurrent.Futures;
+import com.google.common.util.concurrent.ListenableFuture;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
@@ -97,6 +99,7 @@ public class RadioService extends MediaSessionService {
                 .setHandleAudioBecomingNoisy(!keepPlayingOnHeadsetDisconnect)
                 .build();
         player.setVolume(internalVolume);
+        player.setMediaItem(buildMediaItem(currentTrack, STREAM_URL + "?t=" + System.currentTimeMillis()), false);
 
         try {
             int sessionId = player.getAudioSessionId();
@@ -137,13 +140,17 @@ public class RadioService extends MediaSessionService {
                     long lagPause = pauseStartedAt > 0 ? (now - pauseStartedAt) : 0;
                     long lagTick = lastAudioTick > 0 ? (now - lastAudioTick) : 0;
                     pauseStartedAt = 0;
-                    if (lagPause > 10000 || lagTick > 35000) {
+                    if (player.getPlaybackState() == Player.STATE_IDLE || lagPause > 10000 || lagTick > 35000) {
                         jumpToLiveStream();
                     }
                 } else if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST) {
                     shouldBePlaying = false;
                     isWaitingReconnect = false;
+                    pauseStartedAt = System.currentTimeMillis();
                     mainHandler.removeCallbacks(reconnectRunnable);
+                    if (player != null) {
+                        player.stop();
+                    }
                 }
             }
 
@@ -185,6 +192,18 @@ public class RadioService extends MediaSessionService {
 
         mediaSession = new MediaSession.Builder(this, player)
                 .setSessionActivity(sessionActivity)
+                .setCallback(new MediaSession.Callback() {
+                    @Override
+                    public ListenableFuture<MediaSession.MediaItemsWithStartPosition> onPlaybackResumption(
+                            MediaSession session, MediaSession.ControllerInfo controller) {
+                        shouldBePlaying = true;
+                        MediaItem liveItem = buildMediaItem(
+                                currentTrack, STREAM_URL + "?t=" + System.currentTimeMillis());
+                        return Futures.immediateFuture(
+                                new MediaSession.MediaItemsWithStartPosition(
+                                        ImmutableList.of(liveItem), 0, C.TIME_UNSET));
+                    }
+                })
                 .build();
         setMediaNotificationProvider(new MediaNotification.Provider() {
             @Override
@@ -205,9 +224,13 @@ public class RadioService extends MediaSessionService {
 
                 Intent stopIntent = new Intent(RadioService.this, RadioService.class);
                 stopIntent.setAction(ACTION_STOP_SERVICE);
-                PendingIntent stopPending = PendingIntent.getService(
-                        RadioService.this, 1, stopIntent,
-                        PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+                PendingIntent stopPending = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                        ? PendingIntent.getForegroundService(
+                                RadioService.this, 1, stopIntent,
+                                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE)
+                        : PendingIntent.getService(
+                                RadioService.this, 1, stopIntent,
+                                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
 
                 NotificationCompat.Builder builder = new NotificationCompat.Builder(RadioService.this, CHANNEL_ID)
                         .setSmallIcon(R.drawable.ic_launcher)
