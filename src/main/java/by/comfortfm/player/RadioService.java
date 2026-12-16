@@ -148,9 +148,7 @@ public class RadioService extends MediaSessionService {
                     isWaitingReconnect = false;
                     pauseStartedAt = System.currentTimeMillis();
                     mainHandler.removeCallbacks(reconnectRunnable);
-                    if (player != null) {
-                        player.stop();
-                    }
+                   
                 }
             }
             @Override
