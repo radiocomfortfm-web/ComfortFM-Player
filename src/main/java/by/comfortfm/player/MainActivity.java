@@ -46,11 +46,11 @@ import java.util.List;
 
 public class MainActivity extends AppCompatActivity {
 
-    private static final int CURRENT_VERSION = 51;
-    private static final String VERSION_LABEL = "ver 1.51";
+    private static final int CURRENT_VERSION = 52;
+    private static final String VERSION_LABEL = "ver 1.52";
     private static final String BASE_HOST = "https://" + "comfortfm" + ".by";
     private static final String VERSION_URL = BASE_HOST + "/version.txt";
-    private static final String APK_URL = BASE_HOST + "/download_apk.php?src=app";
+    private static final String APK_URL = BASE_HOST + "/files/ComfortFM_app.apk";
 
     private static final String UPLOAD_URL = BASE_HOST + "/upload_box.php";
     private static final String UPLOADS_LIST_URL = BASE_HOST + "/uploads_list.php";
