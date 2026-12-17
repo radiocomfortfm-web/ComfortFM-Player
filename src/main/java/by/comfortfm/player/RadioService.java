@@ -315,7 +315,7 @@ public class RadioService extends MediaSessionService {
                     setupAudioFocus();
                     jumpToLiveStream();
                 }
-
+              }
             mainHandler.postDelayed(this, 1000);
         }
     };
