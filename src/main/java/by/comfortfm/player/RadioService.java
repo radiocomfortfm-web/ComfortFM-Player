@@ -308,14 +308,14 @@ public class RadioService extends MediaSessionService {
                     jumpToLiveStream();
                 }
             
-            } else if (pausedByFocusLoss && shouldBePlaying && audioManager != null && !audioManager.isMusicActive()) {
-                if (pauseStartedAt > 0 && (now - pauseStartedAt) > 2000) {
+            } else if (pausedByFocusLoss && shouldBePlaying) {
+                if (pauseStartedAt > 0 && (now - pauseStartedAt) > 2000 && tryReclaimAudioFocus()) {
                     pausedByFocusLoss = false;
                     pauseStartedAt = 0;
-                    setupAudioFocus();
                     jumpToLiveStream();
                 }
-              }
+            }
+
             mainHandler.postDelayed(this, 1000);
         }
     };
@@ -479,13 +479,14 @@ public class RadioService extends MediaSessionService {
             });
         };
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             android.media.AudioAttributes attrs = new android.media.AudioAttributes.Builder()
                     .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
                     .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
                     .build();
             audioFocusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
                     .setAudioAttributes(attrs)
+                    .setAcceptsDelayedFocusGain(true)
                     .setOnAudioFocusChangeListener(focusListener)
                     .build();
             audioManager.requestAudioFocus(audioFocusRequest);
@@ -493,5 +494,17 @@ public class RadioService extends MediaSessionService {
             audioManager.requestAudioFocus(
                     focusListener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN);
         }
+    }
+
+    private boolean tryReclaimAudioFocus() {
+        if (audioManager == null) return false;
+        int res;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && audioFocusRequest != null) {
+            res = audioManager.requestAudioFocus(audioFocusRequest);
+        } else {
+            res = audioManager.requestAudioFocus(
+                    null, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN);
+        }
+        return res == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
     }
 }
