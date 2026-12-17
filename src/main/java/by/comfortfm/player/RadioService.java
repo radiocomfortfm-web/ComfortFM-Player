@@ -95,13 +95,12 @@ public class RadioService extends MediaSessionService {
                 .build();
 
         player = new ExoPlayer.Builder(this)
-                .setAudioAttributes(audioAttributes, false)
+                .setAudioAttributes(audioAttributes, true)
                 .setHandleAudioBecomingNoisy(!keepPlayingOnHeadsetDisconnect)
                 .build();
         player.setVolume(internalVolume);
         player.setMediaItem(buildMediaItem(currentTrack, STREAM_URL + "&t=" + System.currentTimeMillis()), false);
-        setupAudioFocus();
-
+       
         try {
             int sessionId = player.getAudioSessionId();
             equalizer = new Equalizer(0, sessionId);
