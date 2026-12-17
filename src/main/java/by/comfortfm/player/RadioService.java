@@ -95,11 +95,12 @@ public class RadioService extends MediaSessionService {
                 .build();
 
         player = new ExoPlayer.Builder(this)
-                .setAudioAttributes(audioAttributes, true)
+                .setAudioAttributes(audioAttributes, false)
                 .setHandleAudioBecomingNoisy(!keepPlayingOnHeadsetDisconnect)
                 .build();
         player.setVolume(internalVolume);
         player.setMediaItem(buildMediaItem(currentTrack, STREAM_URL + "&t=" + System.currentTimeMillis()), false);
+        setupAudioFocus();
 
         try {
             int sessionId = player.getAudioSessionId();
@@ -418,6 +419,11 @@ public class RadioService extends MediaSessionService {
         return mediaSession;
     }
 
+    @Override
+    public void onUpdateNotification(MediaSession session, boolean startInForegroundRequired) {
+        super.onUpdateNotification(session, true);
+    }
+    
     @Override
     public void onDestroy() {
         mainHandler.removeCallbacksAndMessages(null);
