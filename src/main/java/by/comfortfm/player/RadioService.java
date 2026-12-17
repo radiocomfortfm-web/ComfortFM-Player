@@ -307,7 +307,15 @@ public class RadioService extends MediaSessionService {
                 if (lastAudioTick > 0 && (now - lastAudioTick) > 15000) {
                     jumpToLiveStream();
                 }
-            }
+            
+            } else if (pausedByFocusLoss && shouldBePlaying && audioManager != null && !audioManager.isMusicActive()) {
+                if (pauseStartedAt > 0 && (now - pauseStartedAt) > 2000) {
+                    pausedByFocusLoss = false;
+                    pauseStartedAt = 0;
+                    setupAudioFocus();
+                    jumpToLiveStream();
+                }
+
             mainHandler.postDelayed(this, 1000);
         }
     };
