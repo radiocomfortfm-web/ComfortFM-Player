@@ -8,10 +8,10 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
-import android.media.AudioFocusRequest;
-import android.media.AudioManager;
 import android.media.audiofx.BassBoost;
 import android.media.audiofx.Equalizer;
+import android.media.AudioFocusRequest;
+import android.media.AudioManager;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.os.Build;
@@ -29,7 +29,6 @@ import androidx.media3.common.MediaMetadata;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
 import androidx.media3.common.util.UnstableApi;
-import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.session.CommandButton;
 import androidx.media3.session.MediaNotification;
@@ -45,14 +44,13 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
-import java.util.UUID;
 
 @OptIn(markerClass = UnstableApi.class)
 public class RadioService extends MediaSessionService {
 
     private static final String BASE_HOST = "https://" + "comfortfm" + ".by";
     private static final String APP_SECRET_KEY = "cfm_secret_9284_key";
-    private static final String SESSION_SID = "app_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+    private static final String SESSION_SID = "app_" + Long.toHexString(System.currentTimeMillis()) + "_" + Integer.toHexString((int) (Math.random() * 0xFFFF));
 
     public static final String STREAM_URL = BASE_HOST + "/play/stream.php?src=app&app_key=" + APP_SECRET_KEY + "&sid=" + SESSION_SID;
     public static final String TRACK_URL = BASE_HOST + "/trekonline-1.txt";
@@ -88,7 +86,6 @@ public class RadioService extends MediaSessionService {
     public void onCreate() {
         super.onCreate();
         createNotificationChannel();
-        setupAudioFocus();
 
         SharedPreferences prefs = getSharedPreferences("ComfortFMPrefs", MODE_PRIVATE);
         internalVolume = prefs.getFloat("volume", 1.0f);
@@ -100,18 +97,7 @@ public class RadioService extends MediaSessionService {
                 .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
                 .build();
 
-        DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
-                .setBufferDurationsMs(
-                        15000, // minBufferMs (15 сек минимум в запасе)
-                        30000, // maxBufferMs (до 30 сек буфера)
-                        1500,  // bufferForPlaybackMs (быстрый старт за 1.5 сек)
-                        3000   // bufferForPlaybackAfterRebufferMs (3 сек после сбоя сети)
-                )
-                .setPrioritizeTimeOverSizeThresholds(true)
-                .build();
-
         player = new ExoPlayer.Builder(this)
-                .setLoadControl(loadControl)
                 .setAudioAttributes(audioAttributes, true)
                 .setHandleAudioBecomingNoisy(!keepPlayingOnHeadsetDisconnect)
                 .build();
@@ -178,6 +164,7 @@ public class RadioService extends MediaSessionService {
                 long now = System.currentTimeMillis();
                 if (playbackSuppressionReason != Player.PLAYBACK_SUPPRESSION_REASON_NONE) {
                     if (pauseStartedAt == 0) pauseStartedAt = now;
+                    sendPingAsync(true);
                 } else {
                     long lag = pauseStartedAt > 0 ? (now - pauseStartedAt) : 0;
                     pauseStartedAt = 0;
@@ -224,7 +211,6 @@ public class RadioService extends MediaSessionService {
                     }
                 })
                 .build();
-
         setMediaNotificationProvider(new MediaNotification.Provider() {
             @Override
             public MediaNotification createNotification(
@@ -277,14 +263,23 @@ public class RadioService extends MediaSessionService {
         mainHandler.postDelayed(streamWatchdog, 5000);
     }
 
+    public static void setKeepPlayingOnHeadsetDisconnect(boolean keepPlaying) {
+        keepPlayingOnHeadsetDisconnect = keepPlaying;
+        if (player != null) {
+            player.setHandleAudioBecomingNoisy(!keepPlaying);
+        }
+    }
+
     private void sendPingAsync(final boolean isStop) {
+        final long nowMs = System.currentTimeMillis();
+        if (!isStop) {
+            lastPingTime = nowMs;
+        }
         new Thread(() -> {
             HttpURLConnection pingConn = null;
             try {
-                long nowMs = System.currentTimeMillis();
-                if (!isStop) lastPingTime = nowMs;
-                String targetUrl = PING_URL + (isStop ? "&stop=1" : "") + "&t=" + nowMs;
-                pingConn = (HttpURLConnection) new URL(targetUrl).openConnection();
+                String u = PING_URL + (isStop ? "&stop=1" : "") + "&t=" + nowMs;
+                pingConn = (HttpURLConnection) new URL(u).openConnection();
                 pingConn.setConnectTimeout(2500);
                 pingConn.setReadTimeout(2500);
                 pingConn.getResponseCode();
@@ -293,13 +288,6 @@ public class RadioService extends MediaSessionService {
                 if (pingConn != null) pingConn.disconnect();
             }
         }).start();
-    }
-
-    public static void setKeepPlayingOnHeadsetDisconnect(boolean keepPlaying) {
-        keepPlayingOnHeadsetDisconnect = keepPlaying;
-        if (player != null) {
-            player.setHandleAudioBecomingNoisy(!keepPlaying);
-        }
     }
 
     private void jumpToLiveStream() {
@@ -344,7 +332,7 @@ public class RadioService extends MediaSessionService {
             } else if (player != null && player.getPlayWhenReady()
                     && player.getPlaybackSuppressionReason() == Player.PLAYBACK_SUPPRESSION_REASON_NONE
                     && shouldBePlaying && !isJumpingLive && !isWaitingReconnect) {
-                if (lastAudioTick > 0 && (now - lastAudioTick) > 25000) {
+                if (lastAudioTick > 0 && (now - lastAudioTick) > 15000) {
                     jumpToLiveStream();
                 }
             } else if (pausedByFocusLoss && shouldBePlaying) {
@@ -475,7 +463,6 @@ public class RadioService extends MediaSessionService {
     @Override
     public void onDestroy() {
         mainHandler.removeCallbacksAndMessages(null);
-        sendPingAsync(true);
         if (connectivityManager != null && networkCallback != null) {
             try { connectivityManager.unregisterNetworkCallback(networkCallback); } catch (Exception ignored) {}
         }
